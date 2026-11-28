@@ -1,0 +1,32 @@
+DFlash2 draft for Ternary Bonsai 2.5 27B on stock llama.cpp
+Copyright 2026 ARRANCORE · vmfu
+(ARRANCORE on Hugging Face, vmfu on GitHub)
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This work contains and derives from:
+
+* Qwen3.8-27B-DFlash2 by Inco AI
+  https://huggingface.co/incoai/Qwen3.8-27B-DFlash2
+  Apache License 2.0. The draft body of the adapted cards is copied verbatim;
+  token_embd.weight and output.weight were added.
+
+* Ternary-Bonsai-2.5-27B-GGUF by Prism ML
+  https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF
+  Apache License 2.0. The added tables are transform derivatives of its
+  token_embd.weight and output.weight. Upstream NOTICE, verbatim:
+
+    This software is copyright 2026-present Prism ML, Inc. It is available
+    under the Apache 2.0 license. If you publicly deploy or redistribute this
+    software, we would appreciate attribution such as: "Created using Bonsai
+    by Prism ML."
+
+    This software is built from Qwen3.8-27B, Copyright 2026 Alibaba Cloud,
+    which is available under the Apache 2.0 License:
+    https://huggingface.co/Qwen/Qwen3.8-27B/blob/main/LICENSE
+
+* Qwen3.8-27B by Alibaba Cloud (Qwen)
+  https://huggingface.co/Qwen/Qwen3.8-27B
+  Apache License 2.0.
+
+The build code calls gguf-py and llama-quantize from llama.cpp (MIT) at run
+time; neither is redistributed here.

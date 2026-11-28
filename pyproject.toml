@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dflash-adapt"
+version = "1.0.0"
+description = "Adapt a full-vocab DFlash2 draft GGUF to a prism.hadamard (Hadamard-latent) target so that it drafts on stock llama.cpp"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp"
+Repository = "https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp"
+
+[tool.setuptools]
+packages = ["dflash_adapt"]

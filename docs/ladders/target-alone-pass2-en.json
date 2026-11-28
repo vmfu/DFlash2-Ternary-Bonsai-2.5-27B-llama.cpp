@@ -1,0 +1,200 @@
+{
+ "label": "target-alone-pass2-en",
+ "filler": "en",
+ "thinking": true,
+ "rows": [
+  {
+   "step": 8192,
+   "pt": 8233,
+   "fill_pt": 6816,
+   "prefill_tps": 1258.4,
+   "prose": {
+    "t_first": 0.37,
+    "ct": 384,
+    "tps": 51.09,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13863,
+     2201
+    ]
+   },
+   "code": {
+    "t_first": 0.32,
+    "ct": 400,
+    "tps": 51.36,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "needles": {
+    "N1": true
+   }
+  },
+  {
+   "step": 32768,
+   "pt": 32862,
+   "fill_pt": 24629,
+   "prefill_tps": 1091.5,
+   "prose": {
+    "t_first": 0.5,
+    "ct": 384,
+    "tps": 44.45,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "code": {
+    "t_first": 0.38,
+    "ct": 400,
+    "tps": 44.04,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "needles": {
+    "N1": true
+   }
+  },
+  {
+   "step": 65536,
+   "pt": 65630,
+   "fill_pt": 32768,
+   "prefill_tps": 891.9,
+   "prose": {
+    "t_first": 0.61,
+    "ct": 384,
+    "tps": 37.6,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "code": {
+    "t_first": 0.51,
+    "ct": 400,
+    "tps": 37.81,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "needles": {
+    "N1": true,
+    "N2": true
+   }
+  },
+  {
+   "step": 131072,
+   "pt": 131104,
+   "fill_pt": 65474,
+   "prefill_tps": 681.1,
+   "prose": {
+    "t_first": 0.84,
+    "ct": 384,
+    "tps": 28.44,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "code": {
+    "t_first": 0.69,
+    "ct": 400,
+    "tps": 29.05,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "needles": {
+    "N1": true,
+    "N2": true
+   }
+  },
+  {
+   "step": 186000,
+   "pt": 186082,
+   "fill_pt": 54978,
+   "prefill_tps": 520.1,
+   "prose": {
+    "t_first": 1.03,
+    "ct": 384,
+    "tps": 24.14,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "code": {
+    "t_first": 0.84,
+    "ct": 400,
+    "tps": 24.18,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13865,
+     2199
+    ]
+   },
+   "needles": {
+    "N1": true,
+    "N2": true,
+    "N3": true
+   }
+  },
+  {
+   "step": 262000,
+   "pt": 259503,
+   "fill_pt": 73421,
+   "prefill_tps": 424.2,
+   "prose": {
+    "t_first": 1.27,
+    "ct": 384,
+    "tps": 19.46,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13869,
+     2195
+    ]
+   },
+   "code": {
+    "t_first": 1.07,
+    "ct": 400,
+    "tps": 19.48,
+    "tau": 0.0,
+    "acc": 0.0,
+    "vram": [
+     13869,
+     2195
+    ]
+   },
+   "needles": {
+    "N1": true,
+    "N2": true,
+    "N3": true
+   }
+  }
+ ],
+ "abort": null
+}

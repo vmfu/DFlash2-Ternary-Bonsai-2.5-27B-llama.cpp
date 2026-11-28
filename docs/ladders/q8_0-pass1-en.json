@@ -1,0 +1,167 @@
+{
+ "label": "q8_0-pass1-en",
+ "filler": "en",
+ "thinking": true,
+ "rows": [
+  {
+   "step": 8192,
+   "pt": 8233,
+   "fill_pt": 6816,
+   "prefill_tps": 1120.0,
+   "prose": {
+    "t_first": 0.48,
+    "ct": 384,
+    "tps": 39.94,
+    "tau": 1.83,
+    "acc": 21.0,
+    "vram": [
+     15173,
+     891
+    ]
+   },
+   "code": {
+    "t_first": 0.38,
+    "ct": 400,
+    "tps": 42.25,
+    "tau": 1.93,
+    "acc": 23.4,
+    "vram": [
+     15173,
+     891
+    ]
+   },
+   "needles": {
+    "N1": true
+   }
+  },
+  {
+   "step": 32768,
+   "pt": 32862,
+   "fill_pt": 24629,
+   "prefill_tps": 981.0,
+   "prose": {
+    "t_first": 0.6,
+    "ct": 384,
+    "tps": 36.92,
+    "tau": 1.97,
+    "acc": 24.3,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "code": {
+    "t_first": 0.47,
+    "ct": 400,
+    "tps": 64.89,
+    "tau": 3.62,
+    "acc": 65.5,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "needles": {
+    "N1": true
+   }
+  },
+  {
+   "step": 65536,
+   "pt": 65630,
+   "fill_pt": 32768,
+   "prefill_tps": 801.6,
+   "prose": {
+    "t_first": 0.72,
+    "ct": 384,
+    "tps": 36.71,
+    "tau": 2.34,
+    "acc": 33.6,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "code": {
+    "t_first": 0.58,
+    "ct": 400,
+    "tps": 35.41,
+    "tau": 2.24,
+    "acc": 31.3,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "needles": {
+    "N1": true,
+    "N2": true
+   }
+  },
+  {
+   "step": 131072,
+   "pt": 131104,
+   "fill_pt": 65474,
+   "prefill_tps": 642.4,
+   "prose": {
+    "t_first": 0.93,
+    "ct": 384,
+    "tps": 23.66,
+    "tau": 1.92,
+    "acc": 23.2,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "code": {
+    "t_first": 0.73,
+    "ct": 400,
+    "tps": 34.13,
+    "tau": 2.85,
+    "acc": 46.4,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "needles": {
+    "N1": true,
+    "N2": true
+   }
+  },
+  {
+   "step": 172000,
+   "pt": 169711,
+   "fill_pt": 38607,
+   "prefill_tps": 514.4,
+   "prose": {
+    "t_first": 1.09,
+    "ct": 384,
+    "tps": 22.25,
+    "tau": 2.05,
+    "acc": 26.6,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "code": {
+    "t_first": 0.93,
+    "ct": 400,
+    "tps": 20.75,
+    "tau": 1.92,
+    "acc": 23.2,
+    "vram": [
+     15175,
+     889
+    ]
+   },
+   "needles": {
+    "N1": true,
+    "N2": true,
+    "N3": true
+   }
+  }
+ ],
+ "abort": null
+}
