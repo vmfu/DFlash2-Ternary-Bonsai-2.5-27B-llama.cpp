@@ -3,6 +3,15 @@
 Notable changes to this project. The cards are identified by their SHA-256;
 the numbers behind every statement are in [docs/measurements.md](docs/measurements.md).
 
+## [Unreleased]
+
+### Changed
+
+- The model card metadata names the target, `prism-ml/Ternary-Bonsai-2.5-27B-GGUF`,
+  as the base model with the relation `adapter`. The Hub now shows the card under
+  the target it serves instead of under the draft backbone, and no longer labels it
+  as a quantization. The draft body's origin (Inco AI) stays in the card text.
+
 ## [1.1.0] - 2026-11-29
 
 ### Added

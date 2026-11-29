@@ -2,8 +2,8 @@
 license: apache-2.0
 library_name: llama.cpp
 pipeline_tag: text-generation
-base_model:
-- incoai/Qwen3.8-27B-DFlash2
+base_model: prism-ml/Ternary-Bonsai-2.5-27B-GGUF
+base_model_relation: adapter
 tags:
 - gguf
 - llama.cpp
