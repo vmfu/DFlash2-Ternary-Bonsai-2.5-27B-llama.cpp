@@ -1,6 +1,7 @@
 # DFlash2 draft for Ternary Bonsai 2.5 27B on stock llama.cpp
 
-[![Model on Hugging Face](https://img.shields.io/endpoint?url=https://huggingface.co/api/models/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp)](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp)
+[![Model on Hugging Face](https://img.shields.io/badge/Hugging_Face-Model-ffc61c?logo=huggingface)](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp)
+[![Downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fhuggingface.co%2Fapi%2Fmodels%2FARRANCORE%2FDFlash2-Ternary-Bonsai-2.5-27B-llama.cpp&query=%24.downloads&label=downloads&color=yellow)](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp?tab=downloads)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![Tests](https://img.shields.io/badge/tests-unittest-green)](tests/)
@@ -11,7 +12,45 @@
 
 Ternary Bonsai 2.5 27B stores its embedding table rotated and its output head folded (`prism.hadamard`). A DFlash2 draft borrows both tensors from the target and uses them as they are, so on this target it reads rotated rows and a folded head and every drafted token is rejected: acceptance 0, decode down from 56 to 23–25 t/s.
 
-The fix is offline and leaves the target untouched: add both tables to the draft in the primal basis (`h = signs ⊙ (H z)`). The draft then uses its own tensors instead of borrowing. Details, diagrams and benchmarks: the [model card](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp).
+```mermaid
+flowchart TB
+    subgraph target["Target graph (correct)"]
+        direction LR
+        Z1["token_embd<br/>(rotated)"] -->|"get_rows"| P1["primal embedding h<br/>= signs ⊙ (H z)"]
+        P1 --> L1["layers"] --> W1["output<br/>(folded)"] --> LG1["logits"]
+    end
+    subgraph draft["Draft graph before this work (broken)"]
+        direction LR
+        Z2["token_embd<br/>(rotated, borrowed)"] -->|"get_rows"| D1["draft layers"]
+        D1 --> W2["output<br/>(folded, borrowed)"] --> LG2["garbage logits"]
+    end
+    subgraph fixed["Adapted draft (this repository)"]
+        direction LR
+        E3["token_embd<br/>(primal, own)"] -->|"get_rows"| D2["draft layers"]
+        D2 --> W3["output<br/>(primal, own)"] --> LG3["logits"]
+    end
+    target ~~~ draft ~~~ fixed
+```
+
+The fix is offline and leaves the target untouched: add both tables to the draft in the primal basis (`h = signs ⊙ (H z)`). The draft then uses its own tensors instead of borrowing. Details and benchmarks: the [model card](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp).
+
+## How it works
+
+The target stores an embedding row rotated and restores it in its own graph as `h = signs ⊙ (H z)`, where `H` is the normalized Sylvester–Walsh–Hadamard transform applied per block of 1024 along the last axis and `signs` is a ±1 vector of the embedding width. The folded output head obeys the same relation along its input axis. `build` dequantizes both tables of the target, unwraps them with the metadata in `prism.hadamard.*`, quantizes the result and writes it into a copy of the draft. Everything is offline; the target file is not modified.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 460}}}%%
+flowchart TB
+    T["Target GGUF:<br/>token_embd, output<br/>(rotated / folded)"] --> U["dequantize and unwrap:<br/>h = signs ⊙ (H z)"]
+    M["prism.hadamard:<br/>block size, sign vector"] --> U
+    U --> Q["quantize the two tables:<br/>Q8_0 / Q4_K / Q6_K"]
+    B["DFlash2 draft GGUF<br/>(body verbatim)"] --> A["assemble the card:<br/>body + two tables"]
+    Q --> A
+    A --> V["validate:<br/>body byte-identical,<br/>tables present"]
+    V --> LS["lossless check:<br/>greedy output<br/>= bare target"]
+```
+
+Diagram sources are in [`diagrams/`](diagrams). The model card on Hugging Face shows rendered copies of them, because the Hub does not render Mermaid.
 
 ## Tools
 

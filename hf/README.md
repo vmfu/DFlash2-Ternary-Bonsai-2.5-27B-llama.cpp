@@ -29,7 +29,7 @@ tags:
 [![GGUF](https://img.shields.io/badge/format-GGUF-lightgrey)](https://huggingface.co/docs/hub/gguf)
 [![Target](https://img.shields.io/badge/target-Ternary%20Bonsai%202.5%2027B-orange)](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF)
 [![Code](https://img.shields.io/badge/build%20code-GitHub-black)](https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp)
-[![Downloads](https://img.shields.io/endpoint?url=https://huggingface.co/api/models/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp)](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp?tab=downloads)
+[![Downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fhuggingface.co%2Fapi%2Fmodels%2FARRANCORE%2FDFlash2-Ternary-Bonsai-2.5-27B-llama.cpp&query=%24.downloads&label=downloads&color=yellow)](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp?tab=downloads)
 
 Draft backbone: **Qwen3.8-27B-DFlash2** by [Inco AI](https://huggingface.co/incoai) (1.9B parameters) · Target: **Ternary Bonsai 2.5 27B, Q2_0** by [Prism ML](https://huggingface.co/prism-ml) · Runtime: stock **llama.cpp** (tested on b12345) · Build code and measurements: [GitHub](https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp) · [Model page](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp)
 
@@ -39,26 +39,7 @@ Ternary Bonsai 2.5 27B is a *Hadamard-latent* model: llama.cpp loads its token e
 
 A DFlash2 draft has no embedding table and no output head of its own. It borrows both from the target and uses them as they are. On a Hadamard-latent target that means rotated embedding rows and a folded head, so every drafted token is rejected: acceptance is exactly 0 (0 of 5,932 tokens over 12 configurations), and decode drops from 56 to 23–25 t/s because the target still pays for the useless drafts.
 
-```mermaid
-flowchart LR
-    subgraph target["Target graph (correct)"]
-        Z1["token_embd (rotated)"] -->|"get_rows"| R1["rotated row z"]
-        R1 -->|"H, then signs"| P1["primal embedding h"]
-        P1 --> L1["layers"] --> X1["residual x"]
-        X1 -->|"signs, then H"| X2["x′"]
-        X2 --> W1["output (folded)"] --> LG1["logits"]
-    end
-    subgraph draft["Draft graph before this work (broken)"]
-        Z2["token_embd (rotated, borrowed)"] -->|"get_rows"| R2["rotated row z"]
-        R2 --> D1["draft layers"] --> X3["draft hidden x"]
-        X3 --> W2["output (folded, borrowed)"] --> LG2["garbage logits"]
-    end
-    subgraph fixed["Adapted draft (this repository)"]
-        E3["token_embd (primal, own)"] -->|"get_rows"| P3["primal row h"]
-        P3 --> D2["draft layers"] --> X4["draft hidden x"]
-        X4 --> W3["output (primal, own)"] --> LG3["logits"]
-    end
-```
+![The target graph, the broken draft and the adapted draft](diagrams/problem.svg)
 
 There are two independent gaps. Fixing only the embedding still yields zero acceptance (0 of 8,358 drafted tokens), because the borrowed head is folded.
 
@@ -110,17 +91,7 @@ Sampling follows the target's recommended thinking-mode chain (temperature 1.0, 
 
 The target stores an embedding row rotated and restores it in its graph as `h = signs ⊙ (H z)`, where `H` is the normalized Sylvester–Walsh–Hadamard transform applied per block of 1024 along the last axis and `signs` is a ±1 vector of the embedding width. The folded head obeys the same relation along its input axis: `W_primal[i, v] = signs[i] · (H W_folded)[i, v]`. Both relations were verified against the target: layer-0 inputs of 256 tokens match the unwrapped rows with cosine 1.000000, while the raw rows are orthogonal to them (−0.0001).
 
-```mermaid
-flowchart LR
-    T["Target GGUF<br/>token_embd, output (rotated / folded)"] --> DQ["dequantize"]
-    M["prism.hadamard<br/>block size, sign vector"] --> U
-    DQ --> U["unwrap<br/>h = signs · (H z)"]
-    U --> Q["quantize tables<br/>Q8_0 / Q4_K / Q6_K"]
-    B["DFlash2 draft GGUF<br/>(body verbatim)"] --> A["assemble card"]
-    Q --> A
-    A --> V["validate<br/>body byte-identical, tables present"]
-    V --> LS["lossless check<br/>greedy output == bare target"]
-```
+![From the target's tables to the validated card](diagrams/pipeline.svg)
 
 Everything is offline. The target file is not modified.
 

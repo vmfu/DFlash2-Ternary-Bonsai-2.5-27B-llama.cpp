@@ -3,6 +3,21 @@
 Notable changes to this project. The cards are identified by their SHA-256;
 the numbers behind every statement are in [docs/measurements.md](docs/measurements.md).
 
+## [Unreleased]
+
+### Fixed
+
+- The Hugging Face badge in this README and the downloads badge on the model
+  card pointed at a shields.io endpoint URL that expects a different JSON
+  schema and rendered as "custom badge: invalid properties". Both are replaced
+  by badges shields.io can serve: a static badge and a dynamic downloads badge.
+
+### Added
+
+- Mermaid diagrams in this README, which GitHub renders. The model card on the
+  Hub cannot use them (the Hub does not render Mermaid), so it shows rendered
+  copies from [`diagrams/`](diagrams), next to the sources.
+
 ## [1.0.0] - 2026-11-28
 
 Initial release.
@@ -68,4 +83,5 @@ One workstation (RTX 4070 Ti SUPER 16 GB, stock llama.cpp b12345, CUDA 13.5):
 - A window that does not fit makes the server move layers to the CPU without
   an error; check `offloaded 65/65 layers` in the server log.
 
+[Unreleased]: https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp/releases/tag/v1.0.0

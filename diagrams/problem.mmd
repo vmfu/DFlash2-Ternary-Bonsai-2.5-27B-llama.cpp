@@ -1,0 +1,17 @@
+flowchart TB
+    subgraph target["Target graph (correct)"]
+        direction LR
+        Z1["token_embd<br/>(rotated)"] -->|"get_rows"| P1["primal embedding h<br/>= signs ⊙ (H z)"]
+        P1 --> L1["layers"] --> W1["output<br/>(folded)"] --> LG1["logits"]
+    end
+    subgraph draft["Draft graph before this work (broken)"]
+        direction LR
+        Z2["token_embd<br/>(rotated, borrowed)"] -->|"get_rows"| D1["draft layers"]
+        D1 --> W2["output<br/>(folded, borrowed)"] --> LG2["garbage logits"]
+    end
+    subgraph fixed["Adapted draft (this repository)"]
+        direction LR
+        E3["token_embd<br/>(primal, own)"] -->|"get_rows"| D2["draft layers"]
+        D2 --> W3["output<br/>(primal, own)"] --> LG3["logits"]
+    end
+    target ~~~ draft ~~~ fixed
