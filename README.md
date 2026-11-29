@@ -39,15 +39,14 @@ The fix is offline and leaves the target untouched: add both tables to the draft
 The target stores an embedding row rotated and restores it in its own graph as `h = signs ⊙ (H z)`, where `H` is the normalized Sylvester–Walsh–Hadamard transform applied per block of 1024 along the last axis and `signs` is a ±1 vector of the embedding width. The folded output head obeys the same relation along its input axis. `build` dequantizes both tables of the target, unwraps them with the metadata in `prism.hadamard.*`, quantizes the result and writes it into a copy of the draft. Everything is offline; the target file is not modified.
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 460}}}%%
 flowchart TB
-    T["Target GGUF:<br/>token_embd, output<br/>(rotated / folded)"] --> U["dequantize and unwrap:<br/>h = signs ⊙ (H z)"]
-    M["prism.hadamard:<br/>block size, sign vector"] --> U
-    U --> Q["quantize the two tables:<br/>Q8_0 / Q4_K / Q6_K"]
-    B["DFlash2 draft GGUF<br/>(body verbatim)"] --> A["assemble the card:<br/>body + two tables"]
+    T["Target GGUF<br/>token_embd,<br/>output (rotated,<br/>folded)"] --> U["dequantize,<br/>unwrap:<br/>h = signs·(H z)"]
+    M["prism.hadamard<br/>block size,<br/>sign vector"] --> U
+    U --> Q["quantize tables:<br/>Q8_0 / Q4_K /<br/>Q6_K"]
+    B["DFlash2 draft GGUF<br/>(body verbatim)"] --> A["assemble card:<br/>body + 2 tables"]
     Q --> A
-    A --> V["validate:<br/>body byte-identical,<br/>tables present"]
-    V --> LS["lossless check:<br/>greedy output<br/>= bare target"]
+    A --> V["validate:<br/>body verbatim,<br/>tables present"]
+    V --> LS["lossless check:<br/>greedy output =<br/>bare target"]
 ```
 
 Diagram sources are in [`diagrams/`](diagrams). The model card on Hugging Face shows rendered copies of them, because the Hub does not render Mermaid.

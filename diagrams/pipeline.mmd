@@ -1,9 +1,8 @@
-%%{init: {"flowchart": {"wrappingWidth": 460}}}%%
 flowchart TB
-    T["Target GGUF:<br/>token_embd, output<br/>(rotated / folded)"] --> U["dequantize and unwrap:<br/>h = signs ⊙ (H z)"]
-    M["prism.hadamard:<br/>block size, sign vector"] --> U
-    U --> Q["quantize the two tables:<br/>Q8_0 / Q4_K / Q6_K"]
-    B["DFlash2 draft GGUF<br/>(body verbatim)"] --> A["assemble the card:<br/>body + two tables"]
+    T["Target GGUF<br/>token_embd,<br/>output (rotated,<br/>folded)"] --> U["dequantize,<br/>unwrap:<br/>h = signs·(H z)"]
+    M["prism.hadamard<br/>block size,<br/>sign vector"] --> U
+    U --> Q["quantize tables:<br/>Q8_0 / Q4_K /<br/>Q6_K"]
+    B["DFlash2 draft GGUF<br/>(body verbatim)"] --> A["assemble card:<br/>body + 2 tables"]
     Q --> A
-    A --> V["validate:<br/>body byte-identical,<br/>tables present"]
-    V --> LS["lossless check:<br/>greedy output<br/>= bare target"]
+    A --> V["validate:<br/>body verbatim,<br/>tables present"]
+    V --> LS["lossless check:<br/>greedy output =<br/>bare target"]
