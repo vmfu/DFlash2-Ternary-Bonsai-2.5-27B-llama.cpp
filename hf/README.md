@@ -50,7 +50,7 @@ Three adapted draft cards. Each one is the original **Q4_K_M** DFlash2 draft bod
 | File | Embedding table | Head table | Size | Window on a 16 GB GPU* |
 |---|---|---|---|---|
 | `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ4_K_Q6_K.gguf` (recommended) | Q4_K (682 MiB) | Q6_K (995 MiB) | 2.75 GiB | 185,600 |
-| `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ8_0.gguf` | Q8_0 (1288 MiB) | Q8_0 (1278 MiB) | 3.63 GiB | 172,288 |
+| `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ8_0.gguf` | Q8_0 (1288 MiB) | Q8_0 (1288 MiB) | 3.63 GiB | 172,288 |
 | `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ4_K.gguf` | Q4_K (682 MiB) | Q4_K (682 MiB) | 2.44 GiB | 199,936 |
 
 \* Context size chosen by the server's memory fitting with every layer of the target and the draft on the GPU, q4_0 KV cache. The bare target fits 262,144.
