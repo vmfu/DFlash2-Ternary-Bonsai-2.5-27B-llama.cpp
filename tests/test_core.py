@@ -5,6 +5,7 @@ Run from the repository root::
 
     python -m unittest discover -s tests -v
 """
+import io
 import os
 import sys
 import tempfile
@@ -129,6 +130,63 @@ class GgufRoundTripTests(unittest.TestCase):
             self.assertEqual(int(gt.read_array(r, "dflash.block_size", np.uint32)[0]), 8)
             close_reader(r)
             close_reader(src)
+
+
+class DraftVocabTests(unittest.TestCase):
+    """--draft-vocab: the head keeps the listed rows in file order and a 1-D
+    I64 ``d2t`` tensor maps them back; everything else is unchanged."""
+
+    def test_head_rows_follow_draft_vocab(self):
+        from gguf import GGUFWriter
+        rng = np.random.default_rng(7)
+        ne0, n_vocab, block = 32, 30, 8          # ne0 кратно блоку Q8_0 (32)
+        signs = np.where(rng.random(ne0) < 0.5, -1.0, 1.0).astype(np.float32)
+        z = rng.standard_normal((n_vocab, ne0)).astype(np.float32)     # rotated rows of the target
+        primal = signs * gt.fwht(z, block)                             # what the draft must get
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            def gguf(path, arch, kvs, tensors):
+                w = GGUFWriter(path, arch)
+                for k, v in kvs:
+                    w.add_uint32(k, v)
+                w.add_array("prism.hadamard.sign_widths", [ne0])
+                w.add_array("prism.hadamard.sign_values", signs.astype(int).tolist())
+                w.add_array("prism.hadamard.inverse_weight_names", ["token_embd.weight"])
+                w.add_array("prism.hadamard.weight_names", ["output.weight"])
+                for name, arr in tensors:
+                    w.add_tensor(name, arr)
+                w.write_header_to_file()
+                w.write_kv_data_to_file()
+                w.write_tensors_to_file()
+                w.close()
+            target_path = os.path.join(tmp, "target.gguf")
+            gguf(target_path, "qwen35", [("prism.hadamard.version", 1), ("prism.hadamard.block_size", block)],
+                 [("token_embd.weight", z), ("output.weight", z)])
+            base_path = os.path.join(tmp, "base.gguf")
+            gguf(base_path, "dflash", [("dflash.block_count", 1)], [("body.weight", np.arange(6, dtype=np.float32))])
+            target, base = gt.open_gguf(target_path), gt.open_gguf(base_path)
+
+            vocab = np.array([3, 1, 2, 29], dtype=np.int64)
+            extra, _ = build.build_q8_0(target, gt.hadamard_info(target), draft_vocab=vocab)
+            self.assertEqual(extra["token_embd.weight"][1], (ne0, n_vocab))      # embedding stays complete
+            head, d2t = extra["output.weight"], extra["d2t"]
+            self.assertEqual(head[1], (ne0, len(vocab)))
+            np.testing.assert_allclose(build.dequant_q8_0(head[0]), primal[vocab],
+                                       atol=float(np.abs(primal).max()) / 127 * 1.01)
+            self.assertIs(d2t[2], QT.I64)
+            self.assertTrue(np.array_equal(d2t[0].view(np.int64).reshape(-1), vocab))
+
+            out_path = os.path.join(tmp, "card.gguf")
+            build.assemble(out_path, base, extra)
+            self.assertTrue(build.validate(out_path, base, extra))
+            r = gt.open_gguf(out_path)
+            t = next(x for x in r.tensors if x.name == "d2t")
+            self.assertEqual((int(t.tensor_type), list(map(int, t.shape))), (int(QT.I64), [len(vocab)]))
+            self.assertTrue(np.array_equal(np.asarray(t.data).reshape(-1).astype(np.int64), vocab))
+            lst = os.path.join(tmp, "d2t.txt")
+            io.open(lst, "w", encoding="utf-8").write("\n".join(str(int(v)) for v in vocab) + "\n")
+            self.assertTrue(np.array_equal(build.load_draft_vocab(lst), vocab))
+            for reader in (r, target, base):
+                close_reader(reader)
 
 
 if __name__ == "__main__":

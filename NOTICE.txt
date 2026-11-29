@@ -28,5 +28,14 @@ This work contains and derives from:
   https://huggingface.co/Qwen/Qwen3.8-27B
   Apache License 2.0.
 
+* Draft vocabulary order of the combined card (the `d2t` tensor, 98,304
+  token ids)
+  kristobalus/Ternary-Bonsai-2-27B-DFlash2-dv98304-GGUF on Hugging Face
+  Apache License 2.0. The order was taken from the `d2t` tensor of
+  empyrealworks/Ternary-Bonsai-2.5-27B-DFlash2-GGUF, which names the
+  repository above as its source.
+
+Created using Bonsai by Prism ML.
+
 The build code calls gguf-py and llama-quantize from llama.cpp (MIT) at run
 time; neither is redistributed here.

@@ -1,11 +1,65 @@
 # Measurements
 
-All numbers were taken on one workstation in one session (28 November 2026):
-RTX 4070 Ti SUPER 16 GB, Windows, stock llama.cpp **b12345** (0.9.0-dev,
-CUDA 13.5). Sampling follows the target's thinking-mode chain (temperature
-1.0, top_p 0.95, top_k 20, min_p 0). Each variant was run six times in two
-server restarts; run-to-run spread is large, so treat the ordering of the
-variants as a strong hint rather than a settled result.
+## Tokens per verification round
+
+A draft card is judged by **`tau`**, the number of tokens the target emits
+per verification round (1.00 means no speculation). `tau` is a property of
+the draft and of the material, not of the GPU. Its ceiling is `n_max + 1`:
+5 for the DFlash2 cards (`n_max 4`) and 4 for the MTP head (`n_max 3`). The
+share of drafted tokens that gets accepted depends on `n_max` as well, so it
+is not comparable between the two and is not the headline number.
+
+The reference is the **stock MTP head** that ships with the target (the
+`-mtp` file, `--spec-type draft-mtp`, `n_max 3`, `p_min 0`): under llama.cpp
+it is the only other way to speculate on this model. The MTP lane runs on
+the `-mtp` file, the DFlash2 lanes on the base file. All rows come from one
+session (29 November 2026), same prompts, same sampling chain.
+
+**Sampled runs (temperature 1.0, thinking on), `tau` per card:**
+
+| Card | Code, English | Code, multilingual | Prose, multilingual | All runs |
+|---|---|---|---|---|
+| Stock MTP head (`n_max 3`) | 2.63 (n=4, 2.35–3.26) | 2.37 (n=4, 2.09–2.84) | 2.10 (n=4, 1.83–2.30) | **2.38** (n=18) |
+| Full vocabulary, embedding Q4_K + head Q6_K | 3.01 (n=4, 2.40–3.67) | 2.90 (n=4, 2.09–3.65) | 2.10 (n=4, 1.92–2.28) | **2.68** (n=18) |
+| Combined, embedding Q2_K + head Q6_K on 98,304 tokens | 2.53 (n=10, 2.15–3.89) | 2.71 (n=4, 2.23–3.26) | 1.95 (n=4, 1.79–2.12) | **2.52** (n=24) |
+
+Longer English code runs (700 tokens, six runs in two server restarts):
+MTP 2.42 (2.21–2.63, acceptance 47.4 %), full vocabulary 2.71 (2.13–3.12,
+43.0 %), combined 2.75 (2.12–3.82, 43.9 %).
+
+**Greedy decoding (deterministic, same prompts):**
+
+| Card | Code, English | Code, multilingual | Prose, multilingual |
+|---|---|---|---|
+| Stock MTP head (`n_max 3`) | 2.66 | 2.83 | 2.33 |
+| Full vocabulary | 2.87 | 3.06 | 2.03 |
+| Combined | 2.84 | 3.14 | 2.07 |
+
+Reading:
+
+- On code the DFlash2 cards earn more tokens per round than the MTP head in
+  nine of ten comparisons (two code prompts, sampled and greedy runs), by
+  7–22 %. The tenth (combined card, sampled English code) came out 4 % lower,
+  within the spread of the runs.
+- On multilingual prose the MTP head is ahead or level.
+- Pooled over all sampled runs: full vocabulary +13 %, combined +6 % against
+  the MTP head.
+- `tau` moves a lot between sampled runs (1.8–3.9) because the material
+  changes with every sample. Under greedy decoding the two DFlash2 cards
+  produce the same text token for token; there the combined card is within
+  3 % of the full-vocabulary card on every prompt.
+- The MTP head's greedy text differs from the base file's at some point
+  (near-ties under batched verification), so its greedy rows are same-prompt
+  rather than strictly same-text.
+
+All numbers were taken on one workstation over two sessions (28–29 November
+2026): RTX 4070 Ti SUPER 16 GB, Windows, stock llama.cpp **b12345**
+(0.9.0-dev, CUDA 13.5). Sampling follows the target's thinking-mode chain
+(temperature 1.0, top_p 0.95, top_k 20, min_p 0). `tau`, the number of
+tokens per verification round, is the primary metric; decode rates are
+kept at the end as a hardware-dependent reference. Run-to-run spread is
+large, so treat every ordering as a strong hint rather than a settled
+result.
 
 ## Artifacts
 
@@ -16,12 +70,15 @@ variants as a strong hint rather than a settled result.
 | Card, embedding Q4_K + head Q6_K | 2,950,837,984 B | `b2a6bb8a3c8afde618f990aaa856654a840ac63a22f37db485cc28d8619fef82` |
 | Card, both Q8_0 | 3,894,453,984 B | `ddad3dcdd8004a65a990e240f0177bf0c02363d4f16fcd6b36be37257d3370aa` |
 | Card, both Q4_K | 2,623,055,584 B | `fc01b48102955fe63e1a61986783ea3c0a260707bd16b22e382ff604681cca5a` |
+| Card, combined: embedding Q2_K + head Q6_K on 98,304 tokens | 2,023,573,248 B | `94ab3e6b12a2e1d638a4416b68f340f3819ae095216ad4544e2e8a8fb59f543d` |
 | Control, embedding only (Q8_0, not published) | 2,543,593,120 B | `f3f2eb95d4751a6ad18fa3289d0160981f46f2cd6e0ac8095c630efdaddde049` |
 
 The draft body has 81 tensors; in every card all 81 are byte-identical to
 the body and the KV pairs are byte-identical too. Rebuilding the Q8_0 card
 from the target and the draft body with `dflash_adapt.build` reproduces its
-SHA-256 exactly.
+SHA-256 exactly. The combined card is the same body with the embedding in
+Q2_K and the head restricted to 98,304 tokens (section below).
+
 
 ## Verification of the unwrap formula
 
@@ -59,7 +116,113 @@ Quantization error of the tables against the float32 unwrap (cosine, first
 The Q4_K and Q6_K tables were encoded by the engine's own `llama-quantize`
 (`--pure --token-embedding-type … --output-tensor-type …`).
 
-## Decode at 8k context
+## What takes memory
+
+A draft card has three parts. The draft body (5 layers and the candidate
+selector, 81 tensors, about 1,127 MiB) and the head (`output.weight`) are
+loaded into VRAM; the embedding table (`token_embd.weight`) is kept in
+pinned host memory, one row being read per token. The head is read in full
+at every draft step, so its size sets both the VRAM cost and the window.
+Buffer sizes as the server reports them at load time:
+
+| Card | Draft body, VRAM | Head, VRAM | Embedding, host RAM | VRAM total | Host RAM total |
+|---|---|---|---|---|---|
+| Combined, embedding Q2_K + head Q6_K on 98,304 tokens | 1,127 MiB | 394 MiB | 398 MiB | **1,522 MiB** | 398 MiB |
+| Embedding Q4_K + head Q6_K | 1,127 MiB | 995 MiB | 682 MiB | 2,122 MiB | 682 MiB |
+| Embedding Q4_K + head Q4_K | 1,127 MiB | 682 MiB | 682 MiB | 1,809 MiB | 682 MiB |
+| Embedding Q8_0 + head Q8_0 | 1,127 MiB | 1,288 MiB | 1,288 MiB | 2,415 MiB | 1,288 MiB |
+| Target alone (for reference) | – | – | – | 6,966 MiB | 341 MiB |
+| Target with its own MTP head (for reference) | +228 MiB over the target | | | 7,194 MiB | 341 MiB |
+
+### Window with every layer on the GPU
+
+Server left to fit the context (`-ctk q4_0 -ctv q4_0 -ub 256
+--spec-draft-n-ubatch 64`, no `-c`); target 65/65 layers and draft 6/6
+layers on the GPU, about 15.27 GiB used and 0.79 GiB free (the combined
+card: 14.9 GiB used, 1.1 GiB free):
+
+| Configuration | Context |
+|---|---|
+| Target alone | 262,144 |
+| Target + card, both Q4_K | 199,936 |
+| Target + card, embedding Q4_K + head Q6_K | 185,600 |
+| Target + combined card (head on 98,304 tokens) | 211,968 |
+| Target + card, both Q8_0 | 172,288 |
+| Target's own MTP head file (for reference) | 229,888 |
+
+The draft's embedding table is placed in host memory; only its head
+occupies VRAM. With a context that does not fit, the server moves target
+layers to the CPU without an error (decode falls to 6–7 t/s).
+
+## Reduced draft vocabulary
+
+The combined card keeps 98,304 rows of the head (39.6 % of the target's
+248,320 tokens) and a `d2t` table (I64) that maps draft rows to target token
+ids. Stock llama.cpp b12345 reads the mapping from the tensor
+(`DFlash using d2t mapping (draft_vocab_size = 98304)`) and requires the
+type I64; with I32 it stops at an assertion.
+
+- A token outside the list is never drafted. Nothing else changes: the rows
+  of the head are byte-identical to the rows of the full head at the same
+  token ids (checked on a sample of 1,014 rows), and the embedding is the
+  same table as in the other cards.
+- Paired greedy on three prompts: the combined card drafted and accepted
+  the same numbers of tokens as the full-vocabulary card (835 drafted / 209
+  rounds, 784 / 196, 1,175 / 294) and produced the same text.
+- Sampled runs: within the spread of the full-vocabulary card (table above).
+- The list is a third party's order (see `NOTICE.txt`). 75,625 of its ids are
+  below 98,304; the rest are higher ids. A naive list of the first 98,304
+  token ids would not work for multilingual material.
+- Long material was not measured; rare tokens outside the list cost
+  acceptance where they occur.
+
+The embedding table of the combined card is quantized to Q2_K (398 MiB
+instead of 682 MiB). On the paired greedy runs this moved `tau` by −1.0 %,
++2.6 % and +2.0 % on the three prompts; the text stayed the same. The
+embedding never enters VRAM, so this only saves disk space and host memory.
+
+## Lossless
+
+The draft never changes what the target computes. Greedy decoding
+(temperature 0, thinking off, 400 tokens) on five prompts, recommended card
+against the bare target:
+
+| Prompt | Result |
+|---|---|
+| gcd (Euclid's algorithm) | differs at one point, 65 % into the output: target `modulo`, pair `taking the remainder` |
+| hash map collisions | identical |
+| merge two sorted lists | identical (255 tokens, natural stop) |
+| binary search | identical |
+| closures | identical |
+
+Each server is deterministic: three repeats of the target gave the same
+output, three repeats of the pair gave the same output. The single
+divergence sits on two synonymous continuations of one sentence, which is
+what a near-tie looks like when the target scores several tokens per
+verification step instead of one (the likely cause; not measured directly,
+the server returned no token probabilities for that position).
+
+The Q8_0 card, the Q4_K card and the embedding-only control were each
+checked on one further prompt (400 tokens, in another language): identical to the
+bare target for all three.
+
+## Controls
+
+| Configuration | Accepted / drafted | Decode |
+|---|---|---|
+| Original draft on the target (12 configurations, earlier session) | 0 / 5,932 | 23–25 t/s |
+| Card with the embedding fixed, head still borrowed | 0 / 8,358 | 25.3 t/s |
+
+The second row is the direct measurement of the second gap: a correct
+embedding alone does not help while the borrowed head stays folded.
+
+## Decode rates (hardware-dependent reference)
+
+Reported for completeness only. Decode rates depend on the GPU, on the
+engine build and on the cost of a verification round, and our setup is far
+from an optimal one. Compare draft cards by `tau`, not by these numbers.
+
+### First session (28 November)
 
 Fixed coding prompt, 700 completion tokens, thinking on, `n_max 4`,
 `p_min 0`. Decode is completion tokens divided by the wall time of the
@@ -80,23 +243,31 @@ drafted tokens; per-position acceptance 62.8 / 41.4 / 29.5 / 22.4 %.
 Other settings on the Q8_0 card: `n_max 7` gave 51.2, 39.3, 78.8 t/s
 (pooled 52.0); `p_min 0.2` gave 56.7, 54.6, 56.6 (pooled 55.9).
 
-### Window with every layer on the GPU
 
-Server left to fit the context (`-ctk q4_0 -ctv q4_0 -ub 256
---spec-draft-n-ubatch 64`, no `-c`); target 65/65 layers and draft 6/6
-layers on the GPU, about 15.27 GiB used and 0.79 GiB free:
+### Second session (29 November), with the stock MTP head
 
-| Configuration | Context |
-|---|---|
-| Target alone | 262,144 |
-| Target + card, both Q4_K | 199,936 |
-| Target + card, embedding Q4_K + head Q6_K | 185,600 |
-| Target + card, both Q8_0 | 172,288 |
-| Target's own MTP head file (for reference) | 229,888 |
+Same cell, two restarts × three runs; target alone 54.5 t/s in three runs:
 
-The draft's embedding table is placed in host memory; only its head
-occupies VRAM. With a context that does not fit, the server moves target
-layers to the CPU without an error (decode falls to 6–7 t/s).
+| Variant | Runs, t/s | Pooled | Mean `tau` |
+|---|---|---|---|
+| Target alone | 56.7, 52.8, 54.3 | 54.5 | – |
+| Stock MTP head (`n_max 3`) | 64.4, 55.5, 62.4, 62.2, 57.5, 60.9 | 60.3 | 2.42 |
+| Embedding Q4_K + head Q6_K | 62.8, 63.1, 72.6, 49.7, 62.7, 69.4 | 62.5 | 2.71 |
+| Combined | 69.7, 53.2, 90.5, 57.2, 59.6, 66.6 | 63.2 | 2.75 |
+| Embedding Q2_K, full head | 64.3, 87.1, 63.8, 59.4, 52.6, 81.6 | 66.0 | 3.01 |
+
+The two sessions disagree on the level (the first gave 69.1 t/s for the
+Q4_K + Q6_K card against 62.5 in the second): between-session spread is
+about ±25 %, which is one reason decode rates are not the headline metric.
+
+### Cost of a verification round
+
+On this pair a verification round costs about 2.3 single-token steps of the
+target, whatever `tau` is: `(tau / card rate) / (1 / target rate)` is 2.31
+on average (2.24–2.38, 30 probes) for the full-vocabulary card, 2.31 for the
+combined card and 2.38 for the Q8_0 card. The pair is therefore faster than
+the target alone only when `tau` exceeds about 2.3. Shrinking the head from
+995 MiB to 394 MiB did not change this cost.
 
 ## Decode versus context fill
 
@@ -109,8 +280,8 @@ conversation, then every needle planted so far (in the first turn, after 32k
 and after 131k) is asked for. Decode is the server-side `eval time` of the
 probe; `tau` and acceptance are the `/metrics` deltas over the probe.
 Thinking is on for the whole session and every pass runs on a fresh server.
-The filler text and the needles are English except where marked Russian
-(`--filler ru`); the probes are always English.
+The filler text and the needles are English except where marked non-English
+(`--filler`); the probes are always English.
 
 **Target alone, two passes** (window 262,144; prose / code in t/s; the
 second pass adds a level at 186k):
@@ -128,7 +299,7 @@ The two passes agree within 4 % at every common level.
 
 **Recommended card (embedding Q4_K + head Q6_K), window 185,600.** Three
 passes on fresh servers, in this order: English filler, English filler,
-Russian filler. Values are t/s with `tau` in brackets; "card / target" is
+non-English filler. Values are t/s with `tau` in brackets; "card / target" is
 the mean of the six probes at the level:
 
 | Fill | Target alone, prose / code | Card, prose | Card, code | Card / target |
@@ -184,7 +355,7 @@ Mean over the eight probes up to 131k: 0.98. Acceptance 21–66 %; every
 needle found. The target ladders have no level near 170k.
 
 **A first pass the night before** used an internal harness of the same
-construction (same probes and levels, Russian filler and needles, one pass
+construction (same probes and levels, non-English filler and needles, one pass
 per configuration). It gave higher values on the coding probe near the start
 of the context, which the three passes above did not reproduce:
 
@@ -203,41 +374,6 @@ recommended card, 0.94 for the Q8_0 card. The "about 24" for the target is
 interpolated between 131k and 229k (the second pass above measured
 24.1 / 24.2 at 186k). In that pass the fill packets prefilled 4–11 % slower
 than with the target alone.
-
-## Lossless
-
-The draft never changes what the target computes. Greedy decoding
-(temperature 0, thinking off, 400 tokens) on five prompts, recommended card
-against the bare target:
-
-| Prompt | Result |
-|---|---|
-| gcd (Euclid's algorithm) | differs at one point, 65 % into the output: target `modulo`, pair `taking the remainder` |
-| hash map collisions | identical |
-| merge two sorted lists | identical (255 tokens, natural stop) |
-| binary search | identical |
-| closures | identical |
-
-Each server is deterministic: three repeats of the target gave the same
-output, three repeats of the pair gave the same output. The single
-divergence sits on two synonymous continuations of one sentence, which is
-what a near-tie looks like when the target scores several tokens per
-verification step instead of one (the likely cause; not measured directly,
-the server returned no token probabilities for that position).
-
-The Q8_0 card, the Q4_K card and the embedding-only control were each
-checked on one further prompt (400 tokens, in Russian): identical to the
-bare target for all three.
-
-## Controls
-
-| Configuration | Accepted / drafted | Decode |
-|---|---|---|
-| Original draft on the target (12 configurations, earlier session) | 0 / 5,932 | 23–25 t/s |
-| Card with the embedding fixed, head still borrowed | 0 / 8,358 | 25.3 t/s |
-
-The second row is the direct measurement of the second gap: a correct
-embedding alone does not help while the borrowed head stays folded.
 
 ## Notes on method
 

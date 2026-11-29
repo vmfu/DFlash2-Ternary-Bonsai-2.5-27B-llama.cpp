@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dflash-adapt"
-version = "1.0.0"
+version = "1.1.0"
 description = "Adapt a full-vocab DFlash2 draft GGUF to a prism.hadamard (Hadamard-latent) target so that it drafts on stock llama.cpp"
 readme = "README.md"
 license = "Apache-2.0"

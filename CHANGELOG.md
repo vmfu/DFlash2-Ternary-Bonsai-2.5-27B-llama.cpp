@@ -3,20 +3,42 @@
 Notable changes to this project. The cards are identified by their SHA-256;
 the numbers behind every statement are in [docs/measurements.md](docs/measurements.md).
 
-## [Unreleased]
+## [1.1.0] - 2026-11-29
+
+### Added
+
+- A fourth card, now the recommended one:
+  `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ2_K_Q6_K-DV98304.gguf`
+  (1.88 GiB, SHA-256 `94ab3e6b…`): the embedding table in Q2_K and the head on
+  a reduced draft vocabulary of 98,304 tokens (`d2t` mapping). The draft
+  takes 1,522 MiB of VRAM against 2,122 MiB for the full-vocabulary card,
+  and a 16 GB GPU fits a context of 211,968 against 185,600. On our probes the
+  card matched the full-vocabulary card within 3 % of `tau` under greedy
+  decoding and produced the same text. Tokens outside the draft vocabulary
+  are never drafted; long material was not measured.
+- `build --draft-vocab FILE`: assemble a card on a reduced draft vocabulary
+  from a list of token ids, one per line.
+- Mermaid diagrams in this README, which GitHub renders. The model card on
+  the Hub shows rendered copies from `diagrams/`, because the Hub does not
+  render Mermaid.
+
+### Changed
+
+- The model card and this README now lead with **`tau`, the number of tokens
+  the target emits per verification round, measured against the stock MTP
+  head** (the `-mtp` file). Decode rates are no longer reported in them: they
+  depend on the GPU, on the engine build and on the cost of a round, and
+  this setup is far from an optimal one. They remain in
+  `docs/measurements.md` as a reference.
+- A "what takes memory" table per card: the draft body and the head sit in
+  VRAM, the embedding table stays in host memory.
 
 ### Fixed
 
 - The Hugging Face badge in this README and the downloads badge on the model
   card pointed at a shields.io endpoint URL that expects a different JSON
-  schema and rendered as "custom badge: invalid properties". Both are replaced
-  by badges shields.io can serve: a static badge and a dynamic downloads badge.
-
-### Added
-
-- Mermaid diagrams in this README, which GitHub renders. The model card on the
-  Hub cannot use them (the Hub does not render Mermaid), so it shows rendered
-  copies from [`diagrams/`](diagrams), next to the sources.
+  schema and rendered as "custom badge: invalid properties". Both are
+  replaced by badges shields.io can serve.
 
 ## [1.0.0] - 2026-11-28
 
@@ -83,5 +105,6 @@ One workstation (RTX 4070 Ti SUPER 16 GB, stock llama.cpp b12345, CUDA 13.5):
 - A window that does not fit makes the server move layers to the CPU without
   an error; check `offloaded 65/65 layers` in the server log.
 
-[Unreleased]: https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp/releases/tag/v1.1.0
 [1.0.0]: https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp/releases/tag/v1.0.0

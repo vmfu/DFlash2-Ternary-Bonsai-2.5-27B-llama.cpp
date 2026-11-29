@@ -12,12 +12,18 @@ Table quantization modes:
     llama-quantize  tables are written as F32 and encoded by the engine's
                     own quantizer (Q4_K, Q6_K, ...), then read back verbatim
 
+A reduced draft vocabulary (``--draft-vocab FILE`` with one target token id
+per line) keeps only the listed rows of the head, in file order, and adds an
+``d2t`` I64 tensor that maps draft rows back to target token ids.  Tokens
+outside the list are never drafted; llama.cpp reads the mapping from the
+tensor (``DFlash using d2t mapping``).
+
 Usage::
 
     python -m dflash_adapt.build --target trunk.gguf --base-draft draft.gguf \
         --out adapted.gguf [--emb-only] [--tables q8_0|llama-quantize] \
         [--emb-type Q4_K] [--head-type Q6_K] [--llama-quantize PATH] \
-        [--work-dir DIR] [--rows N]
+        [--work-dir DIR] [--rows N] [--draft-vocab d2t.txt]
 """
 from __future__ import annotations
 
@@ -112,19 +118,49 @@ def tensor_bytes(t):
     return raw, shape
 
 
+def load_draft_vocab(path):
+    """Token ids of a reduced draft vocabulary: one integer per line."""
+    ids = [int(tok) for line in open(path, encoding="utf-8") for tok in line.split() if tok.strip()]
+    vocab = np.asarray(ids, dtype=np.int64)
+    if vocab.size == 0 or len(np.unique(vocab)) != vocab.size or vocab.min() < 0:
+        raise SystemExit(f"{path}: draft vocabulary must hold unique non-negative token ids")
+    return vocab
+
+
+def d2t_extra(vocab):
+    """``d2t`` as an entry of ``extra``: raw uint8 [n, 8] with type I64."""
+    raw = np.frombuffer(vocab.astype("<i8").tobytes(), dtype=np.uint8).reshape(-1, 8)
+    return (raw, (int(vocab.size), 1), QT.I64)
+
+
+def row_gather(vocab, n_vocab, path, ne0):
+    """State for building a head from selected rows: ``order[token] = row``
+    (-1 for tokens outside the draft vocabulary) and an F32 memmap to fill."""
+    if vocab.max() >= n_vocab:
+        raise SystemExit(f"draft vocabulary refers to token {vocab.max()} beyond the vocab of {n_vocab}")
+    order = np.full(n_vocab, -1, np.int64)
+    order[vocab] = np.arange(vocab.size)
+    out = np.memmap(path, dtype="<f4", mode="w+", shape=(vocab.size, ne0))
+    return order, out
+
+
 def write_gguf(path, source, tensors):
     """Write a GGUF with ``source``'s KV pairs and the given tensors.
 
     ``tensors``: list of (name, uint8 2-D array [rows, bytes_per_row],
-    ggml type).  Tensors of ``source`` are not copied; callers pass them
-    through ``tensor_bytes`` when they want a verbatim copy."""
+    ggml type), or for I64 a 1-D int64 array.  Tensors of ``source`` are not
+    copied; callers pass them through ``tensor_bytes`` when they want a
+    verbatim copy."""
     from gguf import GGUFWriter
     arch = bytes(source.fields["general.architecture"].parts[
         source.fields["general.architecture"].data[0]]).decode()
     w = GGUFWriter(path, arch)
     n_kv = copy_kv(source, w)
     for name, raw, qt in tensors:
-        w.add_tensor(name, raw, raw_shape=raw.shape, raw_dtype=qt)
+        if qt == QT.I64:
+            w.add_tensor(name, np.ascontiguousarray(raw).view(np.int64).reshape(-1))
+        else:
+            w.add_tensor(name, raw, raw_shape=raw.shape, raw_dtype=qt)
     w.write_header_to_file()
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
@@ -159,40 +195,67 @@ def primal_tables(target, info, limit=None, emb_only=False):
             yield name, ne0, ne1, unwrap(dequant_rows(raw, qt, ne0), signs, info.block)
 
 
-def build_q8_0(target, info, limit=None, emb_only=False):
-    extra, stats, pos = {}, {}, {}
+def build_q8_0(target, info, limit=None, emb_only=False, draft_vocab=None):
+    extra, stats, pos, order = {}, {}, {}, {}
+    n_vocab = tensor_shape(target, HEAD)[1]
     for name, ne0, ne1, h in primal_tables(target, info, limit, emb_only):
         if name not in extra:
             n = ne1 if limit is None else min(limit, ne1)
+            if draft_vocab is not None and name == HEAD:
+                n = int(draft_vocab.size)
             extra[name] = [np.empty((n, ne0 // 32 * 34), dtype=np.uint8), (ne0, n), QT.Q8_0]
             pos[name] = 0
         s = pos[name]
-        extra[name][0][s:s + h.shape[0]] = quant_q8_0(h)
+        q = quant_q8_0(h)
+        rows = np.arange(s, s + h.shape[0])            # output rows of this chunk
+        if draft_vocab is not None and name == HEAD:
+            if name not in order:
+                if draft_vocab.max() >= n_vocab:
+                    raise SystemExit(f"draft vocabulary refers to token {draft_vocab.max()} beyond the vocab of {n_vocab}")
+                order[name] = np.full(n_vocab, -1, np.int64)
+                order[name][draft_vocab] = np.arange(draft_vocab.size)
+            rows = order[name][s:s + h.shape[0]]
+        sel = rows >= 0
+        extra[name][0][rows[sel]] = q[sel]
         if s == 0:
-            c = cosine_rows(dequant_q8_0(extra[name][0][:h.shape[0]]), h)
+            c = cosine_rows(dequant_q8_0(extra[name][0][rows[sel]]), h[sel])
             stats[name] = (float(c.mean()), float(c.min()))
         pos[name] = s + h.shape[0]
+    if draft_vocab is not None and HEAD in extra:
+        extra["d2t"] = list(d2t_extra(draft_vocab))
     return {k: tuple(v) for k, v in extra.items()}, stats
 
 
 def build_llama_quantize(target, info, base_draft, llama_quantize, work_dir,
-                         emb_type="Q4_K", head_type="Q6_K", limit=None, emb_only=False):
+                         emb_type="Q4_K", head_type="Q6_K", limit=None, emb_only=False, draft_vocab=None):
     """F32 tables -> engine quantizer -> quantized tables (verbatim bytes)."""
-    from gguf import GGUFWriter
     work = tempfile.mkdtemp(prefix="dflash-adapt-", dir=work_dir)
     try:
-        n_kv = 0
-        tensors = []
-        shapes = {}
+        tensors, shapes, files, rows_done, gather = [], {}, {}, {}, {}
+        n_vocab = tensor_shape(target, HEAD)[1]
         for name, ne0, ne1, h in primal_tables(target, info, limit, emb_only):
             if name not in shapes:
-                path = os.path.join(work, name.replace(".", "_") + ".f32")
-                shapes[name] = [open(path, "wb"), (ne0, 0), path]
-            fh, _, path = shapes[name]
-            fh.write(h.astype("<f4").tobytes())
-            shapes[name][1] = (ne0, shapes[name][1][1] + h.shape[0])
-        for name, (fh, (ne0, n), path) in shapes.items():
+                shapes[name] = [os.path.join(work, name.replace(".", "_") + ".f32"), (ne0, 0)]
+            path, _ = shapes[name]
+            s = rows_done.get(name, 0)
+            if draft_vocab is not None and name == HEAD:
+                if name not in gather:
+                    gather[name] = row_gather(draft_vocab, n_vocab, path, ne0)
+                rows = gather[name][0][s:s + h.shape[0]]
+                sel = rows >= 0
+                gather[name][1][rows[sel]] = h[sel]
+                shapes[name][1] = (ne0, int(draft_vocab.size))
+            else:
+                if name not in files:
+                    files[name] = open(path, "wb")
+                files[name].write(h.astype("<f4").tobytes())
+                shapes[name][1] = (ne0, shapes[name][1][1] + h.shape[0])
+            rows_done[name] = s + h.shape[0]
+        for fh in files.values():
             fh.close()
+        for out in gather.values():
+            out.flush()
+        for name, (path, (ne0, n)) in shapes.items():
             mm = np.memmap(path, dtype="<f4", mode="r", shape=(n, ne0))
             raw = np.frombuffer(memoryview(mm).cast("B"), dtype=np.uint8).reshape(n, ne0 * 4)
             tensors.append((name, raw, QT.F32))
@@ -213,8 +276,12 @@ def build_llama_quantize(target, info, base_draft, llama_quantize, work_dir,
             ne0, ne1 = int(t.shape[0]), int(t.shape[1])
             raw = np.frombuffer(memoryview(t.data).cast("B"), dtype=np.uint8)
             extra[name] = (raw.reshape(ne1, raw.size // ne1), (ne0, ne1), qt)
+        if draft_vocab is not None and HEAD in extra:
+            extra["d2t"] = d2t_extra(draft_vocab)
         return extra, work
     except Exception:
+        import gc
+        gc.collect()     # memmap держит файлы: иначе rmtree молча оставит их на Windows
         shutil.rmtree(work, ignore_errors=True)
         raise
 
@@ -239,7 +306,8 @@ def validate(out, base_draft, extra):
         if t.name in extra:
             ne0, ne1 = extra[t.name][1]
             qt = extra[t.name][2]
-            ok = int(t.tensor_type) == int(qt) and list(map(int, t.shape)) == [ne0, ne1]
+            want = [ne0] if qt == QT.I64 else [ne0, ne1]      # d2t — 1-D
+            ok = int(t.tensor_type) == int(qt) and list(map(int, t.shape)) == want
             log(f"  added {t.name}: {QT(t.tensor_type).name} {list(map(int, t.shape))} "
                 f"{'OK' if ok else 'MISMATCH'}")
             if not ok:
@@ -289,10 +357,16 @@ def main(argv=None):
                     help="llama-quantize binary (name on PATH, path to the executable, or a directory holding it)")
     ap.add_argument("--work-dir", default=None, help="directory for intermediate files (default: temp)")
     ap.add_argument("--rows", type=int, default=None, help="limit table rows (smoke test only, card is not loadable)")
+    ap.add_argument("--draft-vocab", default=None,
+                    help="file with one target token id per line: reduced draft vocabulary; the head keeps only "
+                         "these rows (in file order) and a d2t I64 mapping is added. Tokens outside the list are never drafted")
     a = ap.parse_args(argv)
 
     if a.tables == "llama-quantize":
         a.llama_quantize = find_llama_quantize(a.llama_quantize)
+    vocab = load_draft_vocab(a.draft_vocab) if a.draft_vocab else None
+    if vocab is not None and a.emb_only:
+        raise SystemExit("--draft-vocab needs the head: not compatible with --emb-only")
 
     target = open_gguf(a.target)
     info = hadamard_info(target)
@@ -304,16 +378,23 @@ def main(argv=None):
     signs = sign_vector(info, ne0)
     log(f"target: block={info.block}, signs +1 {int((signs > 0).sum())} / -1 {int((signs < 0).sum())}, "
         f"rotated tables {info.inverse_names}; draft: {len(base_draft.tensors)} tensors, arch {arch_of(base_draft)}")
+    if vocab is not None:
+        n_vocab = tensor_shape(target, HEAD)[1]
+        if vocab.max() >= n_vocab:
+            raise SystemExit(f"draft vocabulary refers to token {vocab.max()} beyond the vocab of {n_vocab}")
+        log(f"draft vocabulary: {vocab.size} of {n_vocab} tokens; head rows restricted, d2t I64 added")
 
     work = None
     if a.tables == "q8_0":
-        extra, stats = build_q8_0(target, info, a.rows, a.emb_only)
+        extra, stats = build_q8_0(target, info, a.rows, a.emb_only, vocab)
         for name, (m, lo) in stats.items():
             log(f"A3 {name}: cos(f32 -> Q8_0) = {m:.6f} (min {lo:.6f})")
     else:
         extra, work = build_llama_quantize(target, info, base_draft, a.llama_quantize, a.work_dir,
-                                           a.emb_type, a.head_type, a.rows, a.emb_only)
+                                           a.emb_type, a.head_type, a.rows, a.emb_only, vocab)
         for name, (raw, (n0, n1), qt) in extra.items():
+            if qt == QT.I64:
+                continue
             ref = np.memmap(os.path.join(work, name.replace(".", "_") + ".f32"), dtype="<f4", mode="r")
             k = min(2048, raw.shape[0])
             c = cosine_rows(dequant_rows(raw[:k], qt, n0), np.array(ref[:k * n0]).reshape(k, n0))
@@ -327,6 +408,8 @@ def main(argv=None):
         return 0 if ok else 1
     finally:
         if work:
+            import gc
+            gc.collect()     # memmap держит файлы: иначе rmtree молча оставит их на Windows
             shutil.rmtree(work, ignore_errors=True)
 
 

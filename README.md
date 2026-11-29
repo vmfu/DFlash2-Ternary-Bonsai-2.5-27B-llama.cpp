@@ -10,7 +10,7 @@
 
 ## Why
 
-Ternary Bonsai 2.5 27B stores its embedding table rotated and its output head folded (`prism.hadamard`). A DFlash2 draft borrows both tensors from the target and uses them as they are, so on this target it reads rotated rows and a folded head and every drafted token is rejected: acceptance 0, decode down from 56 to 23–25 t/s.
+Ternary Bonsai 2.5 27B stores its embedding table rotated and its output head folded (`prism.hadamard`). A DFlash2 draft borrows both tensors from the target and uses them as they are, so on this target it reads rotated rows and a folded head and every drafted token is rejected: acceptance 0.
 
 ```mermaid
 flowchart TB
@@ -32,7 +32,7 @@ flowchart TB
     target ~~~ draft ~~~ fixed
 ```
 
-The fix is offline and leaves the target untouched: add both tables to the draft in the primal basis (`h = signs ⊙ (H z)`). The draft then uses its own tensors instead of borrowing. Details and benchmarks: the [model card](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp).
+The fix is offline and leaves the target untouched: add both tables to the draft in the primal basis (`h = signs ⊙ (H z)`). The draft then uses its own tensors instead of borrowing. Details: the [model card](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp).
 
 ## How it works
 
@@ -56,17 +56,17 @@ Diagram sources are in [`diagrams/`](diagrams). The model card on Hugging Face s
 | Command | Purpose |
 |---|---|
 | `python -m dflash_adapt.verify` | Check the unwrap formula against the target: algebraic round-trip always, measured cosines with a layer-input tap |
-| `python -m dflash_adapt.build` | Assemble the adapted draft card (body byte for byte, tables in Q8_0 or any llama-quantize type) |
+| `python -m dflash_adapt.build` | Assemble the adapted draft card (body byte for byte, tables in Q8_0 or any llama-quantize type, optionally on a reduced draft vocabulary) |
 | `python -m dflash_adapt.check_lossless` | Greedy output of a server, saved or compared: pair must equal bare target |
-| `python -m dflash_adapt.bench` | Decode rate and draft acceptance (tau) of a running server |
-| `python -m dflash_adapt.depth_bench` | Decode, acceptance, VRAM and needles along a context-depth ladder (`--filler` set to `en` or `ru`) |
+| `python -m dflash_adapt.bench` | Draft statistics of a running server: tokens per verification round (`tau`) and acceptance |
+| `python -m dflash_adapt.depth_bench` | `tau`, acceptance, VRAM and needles along a context-depth ladder (`--filler` selects the language of the fill text) |
 
 ## Install
 
 - Python 3.10 or newer, `numpy`.
 - `gguf` (gguf-py) from a llama.cpp tree recent enough for the target's tensor types. `Q2_0` needs the tree that carries the Hadamard runtime (b11556 or newer). Either install the package from such a tree (`pip install path/to/llama.cpp/gguf-py`) or point `DFLASH_GGUF_PY` at `path/to/llama.cpp/gguf-py`.
-- `llama-quantize` from the same llama.cpp build, for tables in Q4_K, Q6_K and other K-quants.
-- A llama.cpp server build for the lossless check and the benchmarks.
+- `llama-quantize` from the same llama.cpp build, for tables in Q2_K, Q4_K, Q6_K and other K-quants.
+- A llama.cpp server build for the lossless check and the measurements.
 
 ```bash
 git clone https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp
@@ -87,6 +87,10 @@ python -m dflash_adapt.verify --target $TARGET [--tap taps.dsh]
 python -m dflash_adapt.build --target $TARGET --base-draft $DRAFT --out adapted-TQ8_0.gguf
 python -m dflash_adapt.build --target $TARGET --base-draft $DRAFT --out adapted-TQ4_K_Q6_K.gguf \
     --tables llama-quantize --emb-type Q4_K --head-type Q6_K --llama-quantize /path/to/llama.cpp/build/bin
+#    ... on a reduced draft vocabulary (one target token id per line):
+python -m dflash_adapt.build --target $TARGET --base-draft $DRAFT --out adapted-dv98304.gguf \
+    --tables llama-quantize --emb-type Q2_K --head-type Q6_K --draft-vocab d2t.txt \
+    --llama-quantize /path/to/llama.cpp/build/bin
 
 # 3. outputs are preserved: start the bare target, wait for /health, save its greedy output;
 #    stop it, start the target with the draft, save and compare (same sampling: greedy, thinking off)
@@ -97,45 +101,63 @@ llama-server -m $TARGET --model-draft adapted-TQ8_0.gguf --spec-type draft-dflas
 python -m dflash_adapt.check_lossless --label adapted
 python -m dflash_adapt.check_lossless --compare target.txt adapted.txt
 
-# 4. measure
+# 4. measure tau (tokens per verification round) against the stock MTP head
 python -m dflash_adapt.bench adapted --repeat 3
-python -m dflash_adapt.depth_bench adapted --ctx 185600 --steps 8192,32768,65536,131072,185000 --server-log server.log
-# `tau` below about 2.3 means the draft costs more than it saves on this target (see docs/measurements.md)
+python -m dflash_adapt.bench mtp --repeat 3
+python -m dflash_adapt.depth_bench adapted --ctx 211968 --steps 8192,32768,65536,131072,211000 --server-log server.log
 ```
 
-`build` streams the tables row by row and needs about 3 GiB of RAM; the K-quant mode additionally writes the two tables once as F32 (about 9.5 GiB for a 248k vocabulary) into `--work-dir`.
+`build` streams the tables row by row and needs about 3 GiB of RAM; the K-quant mode additionally writes the two tables once as F32 (about 9.5 GiB for a 248k vocabulary, less with `--draft-vocab`) into `--work-dir`.
+
+## Variants
+
+All four cards share the same draft body. They differ in the quantization of the two added tables and in the size of the draft vocabulary.
+
+| Variant | Embedding / head table | Draft vocabulary | Size | Draft in VRAM | Draft in host RAM | Window on 16 GB |
+|---|---|---|---|---|---|---|
+| Combined (recommended) | Q2_K / Q6_K, 98,304 rows | 98,304 tokens | 1.88 GiB | 1,522 MiB | 398 MiB | 211,968 |
+| Q4_K / Q6_K | Q4_K / Q6_K | full | 2.75 GiB | 2,122 MiB | 682 MiB | 185,600 |
+| Q4_K / Q4_K | Q4_K / Q4_K | full | 2.44 GiB | 1,809 MiB | 682 MiB | 199,936 |
+| Q8_0 / Q8_0 | Q8_0 / Q8_0 | full | 3.63 GiB | 2,415 MiB | 1,288 MiB | 172,288 |
+
+**What takes memory.** The draft body (5 layers and the candidate selector, about 1,127 MiB) and the head (`output.weight`) sit in VRAM; the head is read in full at every draft step, so its size sets the VRAM cost and the window. The embedding table never enters VRAM: llama.cpp keeps it in pinned host memory and reads one row per token, so it only counts against system RAM. The target alone takes 6,966 MiB of VRAM and 341 MiB of host memory; the vendor's MTP head adds 228 MiB of VRAM. The window is the context the server fits with every layer of the target and of the draft on the GPU (q4_0 KV cache); the bare target fits 262,144.
+
+## Tokens per verification round
+
+A draft card is judged by `tau`, the number of tokens the target emits per verification round (1.00 means no speculation). It is a property of the draft and of the material, not of the GPU. The reference is the stock MTP head that ships with the target (`-mtp` file, `n_max 3`, `p_min 0`), the only other way to speculate on this model under llama.cpp. RTX 4070 Ti SUPER 16 GB, llama.cpp b12345, one session, same prompts and sampling chain; three probes of 600 tokens (code in English, code and prose in more languages) and longer English code runs:
+
+| Card | Code, English | Code, multilingual | Prose, multilingual | All sampled runs |
+|---|---|---|---|---|
+| Stock MTP head (`n_max 3`) | 2.63 (n=4) | 2.37 (n=4) | 2.10 (n=4) | **2.38** (n=18) |
+| Q4_K / Q6_K, full vocabulary | 3.01 (n=4) | 2.90 (n=4) | 2.10 (n=4) | **2.68** (n=18) |
+| Combined, 98,304 tokens | 2.53 (n=10) | 2.71 (n=4) | 1.95 (n=4) | **2.52** (n=24) |
+
+Under greedy decoding (deterministic) the three cards give 2.66 / 2.87 / 2.84 on English code and 2.83 / 3.06 / 3.14 on multilingual code (MTP / full vocabulary / combined), and 2.33 / 2.03 / 2.07 on multilingual prose.
+
+- On code the DFlash2 cards earn 7–22 % more tokens per round than the MTP head in nine of ten comparisons.
+- On prose the MTP head is ahead.
+- The combined card agrees with the full-vocabulary card within 3 % of `tau` under greedy decoding, where both produce the same text.
+
+Decode speed is not reported: it follows from `tau` and from hardware-specific round costs, and our setup is far from an optimal one. Full tables, the round-cost measurement and the depth ladders: [docs/measurements.md](docs/measurements.md). Raw ladder results: [docs/ladders](docs/ladders).
 
 ## Reproducing the published cards
 
-| Variant | `--tables` | `--emb-type` | `--head-type` | SHA-256 of the output |
-|---|---|---|---|---|
-| Recommended | `llama-quantize` | `Q4_K` | `Q6_K` | `b2a6bb8a3c8afde618f990aaa856654a840ac63a22f37db485cc28d8619fef82` |
-| Q8_0 | `q8_0` | – | – | `ddad3dcdd8004a65a990e240f0177bf0c02363d4f16fcd6b36be37257d3370aa` |
-| Q4_K | `llama-quantize` | `Q4_K` | `Q4_K` | `fc01b48102955fe63e1a61986783ea3c0a260707bd16b22e382ff604681cca5a` |
+| Variant | `--tables` | `--emb-type` | `--head-type` | `--draft-vocab` | SHA-256 of the output |
+|---|---|---|---|---|---|
+| Combined | `llama-quantize` | `Q2_K` | `Q6_K` | see below | `94ab3e6b12a2e1d638a4416b68f340f3819ae095216ad4544e2e8a8fb59f543d` |
+| Q4_K / Q6_K | `llama-quantize` | `Q4_K` | `Q6_K` | – | `b2a6bb8a3c8afde618f990aaa856654a840ac63a22f37db485cc28d8619fef82` |
+| Q4_K / Q4_K | `llama-quantize` | `Q4_K` | `Q4_K` | – | `fc01b48102955fe63e1a61986783ea3c0a260707bd16b22e382ff604681cca5a` |
+| Q8_0 | `q8_0` | – | – | – | `ddad3dcdd8004a65a990e240f0177bf0c02363d4f16fcd6b36be37257d3370aa` |
 
 Inputs: target `Ternary-Bonsai-2.5-27B-Q2_0.gguf` (7.67 GiB) and draft body `Qwen3.8-27B-DFlash2-Q4_K_M-tier1.gguf` (1137 MiB, a Q4_K_M conversion of the [incoai](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2) draft). Rebuilding the Q8_0 card with this code reproduces the hash above exactly; the K-quant cards were encoded with `llama-quantize` from llama.cpp b12345.
 
-## Results
-
-RTX 4070 Ti SUPER 16 GB, llama.cpp b12345, temperature 1.0, `n_max 4`; six runs per variant:
-
-| Variant | Decode at 8k | Pooled vs target alone (56.4 t/s) | Window on 16 GB | Lossless |
-|---|---|---|---|---|
-| Original draft | 23–25 t/s | −56% | – | – |
-| Embedding Q4_K + head Q6_K | 59.6–77.4 t/s | **+22%** | 185,600 | 4 of 5 prompts exact |
-| Both Q8_0 | 51.4–84.1 t/s | +11% | 172,288 | 1 of 1 prompt exact |
-| Both Q4_K | 49.7–77.9 t/s | 0% | 199,936 | 1 of 1 prompt exact |
-
-\* Greedy decoding, 400 tokens per prompt. Where the outputs differ, the target had a near-tie between two synonymous continuations; see [docs/measurements.md](docs/measurements.md#lossless). The other two variants were checked on one prompt each.
-
-**Depth ladders** (`depth_bench`, contexts filled with boilerplate; three passes of the recommended card on fresh servers, two with English and one with Russian filler; target alone for reference): card / target = 0.90 at 8k, 0.91 at 32k, 1.03 at 64k, 1.10 at 131k, 1.02 at ~183k. What decides whether the draft pays is `tau`, not depth: on this pair a verification round costs about 2.3 single-token steps of the target, so the pair is faster only when `tau` is above about 2.3. `tau` ranged from 1.8 to 3.2 in the ladders and from 2.7 to 3.7 in the 8k benchmark above.
-
-Full per-run numbers, all depth ladders, VRAM facts and the tap verification: [docs/measurements.md](docs/measurements.md). Raw ladder results: [docs/ladders](docs/ladders).
+The combined card was assembled from the same body and the same head rows as the Q4_K / Q6_K card, restricted to a 98,304-token draft vocabulary (see `NOTICE.txt` for its origin). The token list is not republished as a file: it is the `d2t` tensor of the card, and `--draft-vocab` accepts any list of your own. We did not rebuild that card with this repository after adding the option.
 
 ## Limitations
 
-- The speed-up is measured on one machine in one session with a large run-to-run spread; the ordering of the variants needs independent replication.
-- The gain is not guaranteed: it depends on `tau`. In boilerplate-filled ladders the card was 10 % slower than the target alone at 8k and 32k and 2–10 % faster on average from 64k to 183k. Measure `tau` in `/metrics` on your own material.
+- The gain depends on `tau`: a draft pays only when `tau` exceeds the cost of a verification round. On prose the stock MTP head was ahead of the DFlash2 cards.
+- The combined card drafts from 98,304 tokens only; tokens outside the list are never proposed. Short probes showed no loss against the full-vocabulary card; long material was not measured.
+- All numbers come from one machine in one session with a large run-to-run spread. Treat them as a starting point.
 - The depth ladders use repeated boilerplate as filler and one probe per level; long real sessions were not measured.
 - The tools read GGUF and talk to a llama.cpp server; they do not run models themselves.
 
@@ -145,6 +167,7 @@ Full per-run numbers, all depth ladders, VRAM facts and the tap verification: [d
 - **[Prism ML](https://huggingface.co/prism-ml)** for [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF), the prism.hadamard format and its runtime ([PrismML-Eng](https://github.com/PrismML-Eng)). Created using Bonsai by Prism ML.
 - **[Qwen](https://huggingface.co/Qwen)** (Alibaba Cloud) for Qwen3.8-27B.
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** contributors for the runtime, gguf-py and llama-quantize.
+- **kristobalus** for the draft vocabulary order used by the combined card (Apache 2.0), and **[empyrealworks](https://huggingface.co/empyrealworks/Ternary-Bonsai-2.5-27B-DFlash2-GGUF)** for the card that pointed us to it.
 - **[Dogukan Urker](https://x.com/DogukanUrker)** for community measurements that informed the VRAM budget.
 
 ## License
