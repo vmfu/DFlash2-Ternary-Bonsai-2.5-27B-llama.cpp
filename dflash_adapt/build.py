@@ -281,7 +281,7 @@ def build_llama_quantize(target, info, base_draft, llama_quantize, work_dir,
         return extra, work
     except Exception:
         import gc
-        gc.collect()     # memmap держит файлы: иначе rmtree молча оставит их на Windows
+        gc.collect()     # a memmap keeps the files open: rmtree would silently leave them on Windows
         shutil.rmtree(work, ignore_errors=True)
         raise
 
@@ -409,7 +409,7 @@ def main(argv=None):
     finally:
         if work:
             import gc
-            gc.collect()     # memmap держит файлы: иначе rmtree молча оставит их на Windows
+            gc.collect()     # a memmap keeps the files open: rmtree would silently leave them on Windows
             shutil.rmtree(work, ignore_errors=True)
 
 

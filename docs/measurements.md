@@ -216,6 +216,128 @@ bare target for all three.
 The second row is the direct measurement of the second gap: a correct
 embedding alone does not help while the borrowed head stays folded.
 
+## Stock MTP head against the combined card by context depth (Unsloth build)
+
+A second engine and a second session (30 November 2026): Unsloth's llama.cpp
+build `b12827-mix-034de92` on the same workstation. Nothing in the card is
+specific to the build. The stock MTP head ran on the same trunk and the same
+context flags as the reference. Both lanes used the `-mtp` file as the
+trunk: the MTP lane with `--spec-type draft-mtp` (`n_min 0`, `n_max 3`,
+`p_min 0`), the card lane without it, in which case the server reports the
+head block as unused and loads nothing of it (layer count and memory are
+those of the base file).
+
+Method. One request per depth: the context is filled with repeated text (a
+paragraph of about 115 tokens, or a Python listing of about 366 tokens for
+the code rows) closed by a single task; five tasks rotate with the depth.
+Every probe is its own conversation and every ladder runs on a fresh server.
+`tau` and acceptance are the `/metrics` deltas over the request; decode is
+the rate of the streamed chunks after the first few. Sampling as before
+(temperature 1.0, top_p 0.95, top_k 20, min_p 0). Two passes per point, each
+on a fresh server with new samples: the prose passes share their prompts,
+the code passes use two task sets. Windows: 8,192 (q8_0 KV cache, default
+micro-batch), 122,880 and 245,760 (q4_0 KV cache, `-ub 256
+--spec-draft-n-ubatch 64`, plus `-fitt 512` at 245,760). Every layer of the
+target and of the draft stayed on the GPU (66/66 and 6/6). Cells are
+`tau` (acceptance %, verification rounds).
+
+**Code, thinking off, 700 tokens per probe.** With thinking on, a 700-token
+budget is spent on reasoning before any code appears, so code was measured
+with thinking off.
+
+| Window | Draft | Pass | 0.2k | 7k | 16k | 53k | 115k | 205k |
+|---|---|---|---|---|---|---|---|---|
+| 8k | Stock MTP head | 1 | 3.25 (75, 215) | 3.79 (93, 184) | – | – | – | – |
+| 8k | Stock MTP head | 2 | 3.43 (81, 204) | 3.53 (85, 198) | – | – | – | – |
+| 8k | Combined card | 1 | 4.14 (79, 169) | 4.02 (76, 174) | – | – | – | – |
+| 8k | Combined card | 2 | 4.26 (82, 164) | 4.34 (84, 161) | – | – | – | – |
+| 120k | Stock MTP head | 1 | 3.13 (71, 223) | – | 3.68 (89, 190) | 3.60 (87, 194) | 3.40 (80, 205) | – |
+| 120k | Stock MTP head | 2 | 3.19 (73, 219) | – | 3.48 (83, 201) | 3.51 (84, 199) | 3.09 (70, 179) | – |
+| 120k | Combined card | 1 | 3.97 (75, 176) | – | 4.51 (88, 155) | 4.06 (77, 172) | 3.88 (72, 180) | – |
+| 120k | Combined card | 2 | 4.14 (79, 169) | – | 4.16 (80, 168) | 4.23 (81, 165) | 4.29 (83, 163) | – |
+| 240k | Stock MTP head | 1 | 3.39 (80, 206) | – | 3.76 (92, 186) | 3.55 (85, 197) | 3.53 (85, 198) | 3.68 (90, 190) |
+| 240k | Stock MTP head | 2 | 3.28 (76, 213) | – | 3.70 (90, 189) | 3.67 (89, 161) | 3.66 (89, 191) | 3.06 (69, 228) |
+| 240k | Combined card | 1 | 3.42 (61, 204) | – | 4.16 (79, 168) | 4.14 (79, 169) | 3.99 (75, 175) | 4.45 (86, 157) |
+| 240k | Combined card | 2 | 3.78 (70, 185) | – | 4.14 (79, 169) | 4.34 (83, 161) | 4.03 (76, 173) | 4.31 (83, 162) |
+
+The card is ahead in all 22 comparisons (two passes at every depth of three
+windows). On the mean of the two passes by 26 and 14 % (8k), 28, 21, 17 and
+26 % (120k), 8, 11, 17, 12 and 30 % (240k). The MTP head is close to its
+ceiling of 4 on this material; the card's ceiling is 5.
+
+**Prose, thinking on, 256 tokens per probe.**
+
+| Window | Draft | Pass | 0.2k | 7k | 16k | 53k | 115k | 205k |
+|---|---|---|---|---|---|---|---|---|
+| 8k | Stock MTP head | 1 | 3.00 (67, 85) | 2.33 (45, 109) | – | – | – | – |
+| 8k | Stock MTP head | 2 | 3.26 (76, 78) | 2.14 (38, 119) | – | – | – | – |
+| 8k | Combined card | 1 | 2.90 (47, 88) | 2.42 (36, 105) | – | – | – | – |
+| 8k | Combined card | 2 | 3.15 (54, 81) | 2.76 (44, 92) | – | – | – | – |
+| 120k | Stock MTP head | 1 | 3.15 (73, 81) | – | 2.04 (35, 125) | 2.30 (43, 111) | 2.19 (40, 116) | – |
+| 120k | Stock MTP head | 2 | 2.93 (65, 87) | – | 2.74 (58, 93) | 2.03 (35, 125) | 2.28 (43, 112) | – |
+| 120k | Combined card | 1 | 3.59 (66, 71) | – | 2.35 (34, 108) | 2.10 (28, 121) | 2.12 (28, 120) | – |
+| 120k | Combined card | 2 | 3.09 (52, 78) | – | 2.22 (31, 115) | 2.21 (30, 115) | 2.74 (44, 93) | – |
+| 240k | Stock MTP head | 1 | 3.40 (81, 75) | – | 2.32 (44, 110) | 2.87 (62, 89) | 2.33 (45, 109) | 2.44 (48, 104) |
+| 240k | Stock MTP head | 2 | 2.80 (60, 88) | – | 2.27 (42, 112) | 1.85 (28, 138) | 2.17 (39, 117) | 2.32 (44, 110) |
+| 240k | Combined card | 1 | 4.11 (79, 62) | – | 3.59 (65, 71) | 1.82 (21, 140) | 1.93 (23, 132) | 2.23 (31, 114) |
+| 240k | Combined card | 2 | 3.12 (53, 78) | – | 2.06 (27, 124) | 2.07 (27, 123) | 1.98 (25, 129) | 2.41 (35, 106) |
+
+No reliable leader. The card was ahead in both passes on a short context of
+the 120k and 240k windows (3.1–4.1 against 2.8–3.4) and at 7k of the 8k
+window; the MTP head in both passes at 115k of the 240k window and, by
+3–4 %, on a short context of the 8k window. At the other six points the two
+passes disagree on who leads; the pass-to-pass spread of a single cell
+reaches 1.5 in `tau` (3.59 against 2.06 at 16k of the 240k window). A single
+pass per point, as in an earlier reading of this build, is not enough to
+rank the two drafts on prose.
+
+**The same code prompts with thinking on** (600 tokens, three prompts, two
+server restarts, 8k window): the card 2.40 / 2.29, 2.04 / 2.68, 2.03 / 2.77
+(mean 2.37), the MTP head 2.72 / 2.67, 2.59 / 2.29, 2.66 / 2.60 (mean 2.59).
+Within these budgets the output is reasoning, so the rows behave like prose.
+
+**Window on this build** (combined card, `-ub 256 --spec-draft-n-ubatch 64`,
+q4_0 KV cache, every layer on the GPU):
+
+| Context | Fit target | Layers of the target on the GPU | VRAM free |
+|---|---|---|---|
+| 245,760 | 512 MiB | 66/66 | 1.0–1.2 GB |
+| 256,000 | 512 MiB | 66/66 | 771 MiB |
+| 262,144 | 512 MiB | 65/66 (`cannot meet free memory target of 512 MiB, need to reduce device memory by 5 MiB`) | 706 MiB |
+| 262,144 | 480 MiB | 66/66 | 637 MiB after load, 499 MiB under load |
+
+On stock b12345 the 245,760 configuration does not fit: three layers of the
+target go to the CPU and decode falls to 10–20 t/s (session of 30 November,
+morning). At 262,144 with a fit target of 480 MiB one code ladder was run:
+`tau` 3.92 on a short context (147 t/s) and 4.29 at 250k (44 t/s).
+
+**The card on the mainline builds b12774 and b12845** (8k window, the same
+three code prompts with thinking on): it loads, maps the reduced draft
+vocabulary (`DFlash using d2t mapping (draft_vocab_size = 98304)`) and
+drafts as on b12345. `tau` 3.20 / 2.66 / 2.79 on b12774 and 1.90 / 2.56 /
+2.52 on b12845, the first value being the first request after a server
+start.
+
+**Decode rates on this build** (t/s, mean of the two passes, card / MTP
+head; code thinking off, prose thinking on):
+
+| Window | 0.2k | 7k | 16k | 53k | 115k | 205k |
+|---|---|---|---|---|---|---|
+| 8k, code | 155 / 124 | 148 / 128 | – | – | – | – |
+| 8k, prose | 118 / 119 | 94 / 81 | – | – | – | – |
+| 120k, code | 154 / 120 | – | 141 / 112 | 98 / 81 | 68 / 51 | – |
+| 120k, prose | 128 / 114 | – | 74 / 75 | 52 / 49 | 41 / 35 | – |
+| 240k, code | 136 / 124 | – | 131 / 116 | 100 / 83 | 68 / 56 | 52 / 37 |
+| 240k, prose | 139 / 117 | – | 89 / 74 | 47 / 55 | 34 / 36 | 28 / 26 |
+
+On code the pair decoded 1.1–1.4 times as fast with the card as with the
+MTP head at every depth; on prose the two were within about 20 % of each
+other. A rough cost of a verification round on this build, from the
+short-context code probes and the target's own 62 t/s there (bench-tiel):
+`(tau / pair rate) × target rate` is about 1.7 single-token steps of the
+target for either draft, against about 2.3 on b12345. That is why the same
+`tau` yields more speed here.
+
 ## Decode rates (hardware-dependent reference)
 
 Reported for completeness only. Decode rates depend on the GPU, on the

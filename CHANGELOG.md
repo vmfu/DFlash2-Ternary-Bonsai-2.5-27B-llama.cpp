@@ -5,6 +5,18 @@ the numbers behind every statement are in [docs/measurements.md](docs/measuremen
 
 ## [Unreleased]
 
+### Added
+
+- A section on Unsloth's llama.cpp build (`b12827-mix-034de92`) in the model
+  card and in this README: the combined card and the stock MTP head measured
+  against each other by context depth (8k, 120k and 240k windows, two passes
+  per point), plus the server settings for that build. On it the pair fits a
+  context of 245,760 with every layer on a 16 GB GPU, which stock b12345
+  does not.
+- The card was loaded on the mainline builds b12774 and b12845: it drafts
+  there as on b12345. The card now says in its first paragraphs that the fix
+  lives in the card and carries over to builds derived from llama.cpp.
+
 ### Changed
 
 - The model card metadata names the target, `prism-ml/Ternary-Bonsai-2.5-27B-GGUF`,

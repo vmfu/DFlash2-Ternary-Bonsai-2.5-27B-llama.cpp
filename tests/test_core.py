@@ -139,7 +139,7 @@ class DraftVocabTests(unittest.TestCase):
     def test_head_rows_follow_draft_vocab(self):
         from gguf import GGUFWriter
         rng = np.random.default_rng(7)
-        ne0, n_vocab, block = 32, 30, 8          # ne0 кратно блоку Q8_0 (32)
+        ne0, n_vocab, block = 32, 30, 8          # ne0 is a multiple of the Q8_0 block (32)
         signs = np.where(rng.random(ne0) < 0.5, -1.0, 1.0).astype(np.float32)
         z = rng.standard_normal((n_vocab, ne0)).astype(np.float32)     # rotated rows of the target
         primal = signs * gt.fwht(z, block)                             # what the draft must get

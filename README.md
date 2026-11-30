@@ -1,4 +1,4 @@
-# DFlash2 draft for Ternary Bonsai 2.5 27B on stock llama.cpp
+# DFlash2 draft for Ternary Bonsai 2.5 27B on llama.cpp and its forks
 
 [![Model on Hugging Face](https://img.shields.io/badge/Hugging_Face-Model-ffc61c?logo=huggingface)](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp)
 [![Downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fhuggingface.co%2Fapi%2Fmodels%2FARRANCORE%2FDFlash2-Ternary-Bonsai-2.5-27B-llama.cpp&query=%24.downloads&label=downloads&color=yellow)](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp?tab=downloads)
@@ -6,7 +6,11 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![Tests](https://img.shields.io/badge/tests-unittest-green)](tests/)
 
+<div align="center"><sub>No sponsor, no funding: this project runs on stars alone. If this helped, leave a <b>★</b> — and a ♥ on the <a href="https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp">Hub</a>.</sub></div>
+
 **Build code and measurements for a DFlash2 draft model that drafts for [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF) on unpatched [llama.cpp](https://github.com/ggml-org/llama.cpp).** The ready-made draft cards live on [Hugging Face](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp); this repository holds the tools that verify, build and benchmark them, plus the source of the model card (`hf/README.md`).
+
+The fix lives in the card, not in the engine, so it carries over to the builds derived from llama.cpp without a patch of their own. The card loads and drafts on stock b12345 and on the mainline builds b12774 and b12845; on Unsloth's build `b12827-mix-034de92` the pair also holds a 240k context with every layer on a 16 GB GPU (see [Running on Unsloth's build](#running-on-unsloths-build)).
 
 ## Why
 
@@ -138,7 +142,42 @@ Under greedy decoding (deterministic) the three cards give 2.66 / 2.87 / 2.84 on
 - On prose the MTP head is ahead.
 - The combined card agrees with the full-vocabulary card within 3 % of `tau` under greedy decoding, where both produce the same text.
 
-Decode speed is not reported: it follows from `tau` and from hardware-specific round costs, and our setup is far from an optimal one. Full tables, the round-cost measurement and the depth ladders: [docs/measurements.md](docs/measurements.md). Raw ladder results: [docs/ladders](docs/ladders).
+Decode speed is not tabulated: it follows from `tau` and from round costs that depend on the GPU and on the engine build, and our setup is far from an optimal one; the section on Unsloth's build below mentions it in passing. Full tables, the round-cost measurement and the depth ladders: [docs/measurements.md](docs/measurements.md). Raw ladder results: [docs/ladders](docs/ladders).
+
+## Running on Unsloth's build
+
+The fix lives in the card, not in the engine, so the same card runs on builds derived from llama.cpp with the same flags. On [Unsloth](https://huggingface.co/unsloth)'s build `b12827-mix-034de92` two things differ from stock b12345 on our 16 GB card: the pair fits a larger context, and a verification round costs less, so more of `tau` turns into speed.
+
+**Settings.** Same as the quick start in the model card, plus `-c 245760 -fitt 512 -ctk q4_0 -ctv q4_0 -ub 256 --spec-draft-n-ubatch 64` for a long context with every layer of the target and of the draft on the GPU; this leaves 1.0–1.2 GB of VRAM free. The full context of 262,144 also fits with `-c 262144 -fitt 480`, with 0.5 GB left under load. On stock b12345 the 245,760 configuration does not fit: three layers of the target go to the CPU and decode falls to 10–20 t/s. The reference lane is the stock MTP head on the same trunk and context flags (`--spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0`).
+
+**`tau` by context depth**, both drafts on the same trunk, same sampling chain, one probe per depth on a fresh server, two passes per point with a new sample each (`first / second`):
+
+Code, thinking off, 700 tokens per probe:
+
+| Window | Draft | 0.2k | 7k | 16k | 53k | 115k | 205k |
+|---|---|---|---|---|---|---|---|
+| 8k | Stock MTP head | 3.25 / 3.43 | 3.79 / 3.53 | – | – | – | – |
+| 8k | Combined card | 4.14 / 4.26 | 4.02 / 4.34 | – | – | – | – |
+| 120k | Stock MTP head | 3.13 / 3.19 | – | 3.68 / 3.48 | 3.60 / 3.51 | 3.40 / 3.09 | – |
+| 120k | Combined card | 3.97 / 4.14 | – | 4.51 / 4.16 | 4.06 / 4.23 | 3.88 / 4.29 | – |
+| 240k | Stock MTP head | 3.39 / 3.28 | – | 3.76 / 3.70 | 3.55 / 3.67 | 3.53 / 3.66 | 3.68 / 3.06 |
+| 240k | Combined card | 3.42 / 3.78 | – | 4.16 / 4.14 | 4.14 / 4.34 | 3.99 / 4.03 | 4.45 / 4.31 |
+
+Prose, thinking on, 256 tokens per probe:
+
+| Window | Draft | 0.2k | 7k | 16k | 53k | 115k | 205k |
+|---|---|---|---|---|---|---|---|
+| 8k | Stock MTP head | 3.00 / 3.26 | 2.33 / 2.14 | – | – | – | – |
+| 8k | Combined card | 2.90 / 3.15 | 2.42 / 2.76 | – | – | – | – |
+| 120k | Stock MTP head | 3.15 / 2.93 | – | 2.04 / 2.74 | 2.30 / 2.03 | 2.19 / 2.28 | – |
+| 120k | Combined card | 3.59 / 3.09 | – | 2.35 / 2.22 | 2.10 / 2.21 | 2.12 / 2.74 | – |
+| 240k | Stock MTP head | 3.40 / 2.80 | – | 2.32 / 2.27 | 2.87 / 1.85 | 2.33 / 2.17 | 2.44 / 2.32 |
+| 240k | Combined card | 4.11 / 3.12 | – | 3.59 / 2.06 | 1.82 / 2.07 | 1.93 / 1.98 | 2.23 / 2.41 |
+
+- On code the card is ahead in all 22 comparisons, by 8–30 % on the mean of the two passes. The MTP head comes close to its ceiling of 4 there; the card's ceiling is 5.
+- On prose neither leads reliably: the card was ahead in both passes on a short context of the 120k and 240k windows and at 7k of the 8k window, the MTP head at 115k of the 240k window and, by 3–4 %, on a short context of the 8k window; at the other six points the passes disagree on who leads.
+- Speed, in passing: on this build the code probes decoded 1.1–1.4 times as fast with the card as with the MTP head at every depth; on prose the two were within about 20 % of each other.
+- Method: repeated boilerplate as filler, one machine, one session; at temperature 1.0 `tau` moves by about ±0.5 between samples, so read the tables by agreement between the two passes. Details, acceptance and the thinking-on code prompts: [docs/measurements.md](docs/measurements.md).
 
 ## Reproducing the published cards
 
@@ -155,7 +194,8 @@ The combined card was assembled from the same body and the same head rows as the
 
 ## Limitations
 
-- The gain depends on `tau`: a draft pays only when `tau` exceeds the cost of a verification round. On prose the stock MTP head was ahead of the DFlash2 cards.
+- The gain depends on `tau`: a draft pays only when `tau` exceeds the cost of a verification round. On code the DFlash2 cards earned more tokens per round than the MTP head; on prose with thinking on the MTP head was ahead or level.
+- A 240k context with the draft fits on a 16 GB GPU only on some builds: on Unsloth's `b12827-mix-034de92` it does (and so does the full 262,144 with 0.5 GB to spare), on stock b12345 it does not. Other builds derived from llama.cpp are untested; the card asks nothing of them beyond DFlash2 draft support and the Hadamard runtime.
 - The combined card drafts from 98,304 tokens only; tokens outside the list are never proposed. Short probes showed no loss against the full-vocabulary card; long material was not measured.
 - All numbers come from one machine in one session with a large run-to-run spread. Treat them as a starting point.
 - The depth ladders use repeated boilerplate as filler and one probe per level; long real sessions were not measured.
@@ -166,6 +206,7 @@ The combined card was assembled from the same body and the same head rows as the
 - **[Inco AI](https://huggingface.co/incoai)** for [DFlash 2](https://inco.ai/blog/dflash2/) and the [Qwen3.8-27B-DFlash2](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2) draft; Jian Chen, Yesheng Liang and Zhijian Liu for the DFlash paper.
 - **[Prism ML](https://huggingface.co/prism-ml)** for [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF), the prism.hadamard format and its runtime ([PrismML-Eng](https://github.com/PrismML-Eng)). Created using Bonsai by Prism ML.
 - **[Qwen](https://huggingface.co/Qwen)** (Alibaba Cloud) for Qwen3.8-27B.
+- **[Unsloth](https://huggingface.co/unsloth)** for their llama.cpp build `b12827-mix-034de92`, on which the fork measurements were taken.
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** contributors for the runtime, gguf-py and llama-quantize.
 - **kristobalus** for the draft vocabulary order used by the combined card (Apache 2.0), and **[empyrealworks](https://huggingface.co/empyrealworks/Ternary-Bonsai-2.5-27B-DFlash2-GGUF)** for the card that pointed us to it.
 - **[Dogukan Urker](https://x.com/DogukanUrker)** for community measurements that informed the VRAM budget.
