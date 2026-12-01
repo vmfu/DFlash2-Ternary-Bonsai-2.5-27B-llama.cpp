@@ -18,6 +18,8 @@ the numbers behind every statement are in [docs/measurements.md](docs/measuremen
   The combined card stays available; nothing in the files changed.
 
 
+## [1.2.0] - 2026-12-01
+
 ### Added
 
 - Two smaller cards built from the same tables, measured at parity with the
