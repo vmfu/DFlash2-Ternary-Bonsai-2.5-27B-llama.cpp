@@ -115,13 +115,15 @@ python -m dflash_adapt.depth_bench adapted --ctx 211968 --steps 8192,32768,65536
 
 ## Variants
 
-All four cards share the same draft body. They differ in the quantization of the two added tables and in the size of the draft vocabulary.
+The cards differ in the quantization of the two added tables and of the draft body and in the size of the draft vocabulary.
 
 | Variant | Embedding / head table | Draft vocabulary | Size | Draft in VRAM | Draft in host RAM | Window on 16 GB |
 |---|---|---|---|---|---|---|
 | Combined (recommended) | Q2_K / Q6_K, 98,304 rows | 98,304 tokens | 1.88 GiB | 1,522 MiB | 398 MiB | 211,968 |
 | Q4_K / Q6_K | Q4_K / Q6_K | full | 2.75 GiB | 2,122 MiB | 682 MiB | 185,600 |
 | Q4_K / Q4_K | Q4_K / Q4_K | full | 2.44 GiB | 1,809 MiB | 682 MiB | 199,936 |
+| Calibrated head (Q4_K, imatrix) | Q2_K / Q4_K, 98,304 rows | 98,304 tokens | 1.76 GiB | 1,397 MiB | 398 MiB | 217,600 |
+| Compact body (Q3_K_M, imatrix) | Q2_K / Q6_K, 98,304 rows | 98,304 tokens | 1.63 GiB | 1,258 MiB | 398 MiB | 224,000 |
 | Q8_0 / Q8_0 | Q8_0 / Q8_0 | full | 3.63 GiB | 2,415 MiB | 1,288 MiB | 172,288 |
 
 **What takes memory.** The draft body (5 layers and the candidate selector, about 1,127 MiB) and the head (`output.weight`) sit in VRAM; the head is read in full at every draft step, so its size sets the VRAM cost and the window. The embedding table never enters VRAM: llama.cpp keeps it in pinned host memory and reads one row per token, so it only counts against system RAM. The target alone takes 6,966 MiB of VRAM and 341 MiB of host memory; the vendor's MTP head adds 228 MiB of VRAM. The window is the context the server fits with every layer of the target and of the draft on the GPU (q4_0 KV cache); the bare target fits 262,144.
@@ -179,6 +181,12 @@ Prose, thinking on, 256 tokens per probe:
 - Speed, in passing: on this build the code probes decoded 1.1–1.4 times as fast with the card as with the MTP head at every depth; on prose the two were within about 20 % of each other.
 - Method: repeated boilerplate as filler, one machine, one session; at temperature 1.0 `tau` moves by about ±0.5 between samples, so read the tables by agreement between the two passes. Details, acceptance and the thinking-on code prompts: [docs/measurements.md](docs/measurements.md).
 
+## Smaller variants: calibrated head and compact body
+
+Two more cards built from the same tables: one with the head in Q4_K quantized with an importance matrix collected from the draft's own activations in a live speculative session (the patch by [andrew-paul](https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF), ported to b12345), one with the draft body in the imatrix-calibrated Q3_K_M tier published by andrew-paul. `llama-imatrix` cannot run a DFlash draft on its own and importance matrices for the dense Qwen3.8-27B hold no entry for `output.weight`, hence the live collection.
+
+Measured against the combined card in two sessions (greedy on both builds, sampled text with thinking on, code with thinking off): parity. Within 1 % on the deterministic greedy run, +1 % and 0 % on sampled text with thinking on pooled over 36 cells, within 4 % on code. The first session showed +6–13 % for the calibrated heads and the second −3–10 % for every variant, with the combined card moving by as much between the sessions, so no `tau` gain is claimed. The gain is window and VRAM: 1,397 and 1,258 MiB of VRAM against 1,522, and 217,600 / 224,000 against 211,968 tokens of context on a 16 GB GPU. A Q2_K body (4 % down on greedy) and a Q4_K embedding (no change) were not released. Details: [docs/measurements.md](docs/measurements.md).
+
 ## Reproducing the published cards
 
 | Variant | `--tables` | `--emb-type` | `--head-type` | `--draft-vocab` | SHA-256 of the output |
@@ -187,10 +195,14 @@ Prose, thinking on, 256 tokens per probe:
 | Q4_K / Q6_K | `llama-quantize` | `Q4_K` | `Q6_K` | – | `b2a6bb8a3c8afde618f990aaa856654a840ac63a22f37db485cc28d8619fef82` |
 | Q4_K / Q4_K | `llama-quantize` | `Q4_K` | `Q4_K` | – | `fc01b48102955fe63e1a61986783ea3c0a260707bd16b22e382ff604681cca5a` |
 | Q8_0 | `q8_0` | – | – | – | `ddad3dcdd8004a65a990e240f0177bf0c02363d4f16fcd6b36be37257d3370aa` |
+| Calibrated head | `llama-quantize --imatrix` | `Q2_K` | `Q4_K` | see below | `a281b555a9d61a1d87d1b7b6047a015e095b843fe3aebff6444f00b7e2ba08ae` |
+| Compact body | body: [andrew-paul](https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF) Q3_K_M tier; tables: `llama-quantize` | `Q2_K` | `Q6_K` | see below | `496880632674fbc3a36a9f685a390b5fa25f9adea1ce7382fb0d521ed7fe54db` |
 
 Inputs: target `Ternary-Bonsai-2.5-27B-Q2_0.gguf` (7.67 GiB) and draft body `Qwen3.8-27B-DFlash2-Q4_K_M-tier1.gguf` (1137 MiB, a Q4_K_M conversion of the [incoai](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2) draft). Rebuilding the Q8_0 card with this code reproduces the hash above exactly; the K-quant cards were encoded with `llama-quantize` from llama.cpp b12345.
 
 The combined card was assembled from the same body and the same head rows as the Q4_K / Q6_K card, restricted to a 98,304-token draft vocabulary (see `NOTICE.txt` for its origin). The token list is not republished as a file: it is the `d2t` tensor of the card, and `--draft-vocab` accepts any list of your own. We did not rebuild that card with this repository after adding the option.
+
+The calibrated-head card was assembled like the combined card, with the head rows quantized to Q4_K by `llama-quantize --imatrix` from the F32 source. The importance matrix was collected inside a running speculative session with a port of the collector patch by andrew-paul; that collector is not part of this repository. Without the matrix the same Q4_K head stays within the spread of the measurements too (see `docs/measurements.md`). The compact-body card carries the Q3_K_M tier of the draft as published by andrew-paul as its body, with the tables of the combined card.
 
 ## Limitations
 
@@ -206,6 +218,7 @@ The combined card was assembled from the same body and the same head rows as the
 - **[Inco AI](https://huggingface.co/incoai)** for [DFlash 2](https://inco.ai/blog/dflash2/) and the [Qwen3.8-27B-DFlash2](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2) draft; Jian Chen, Yesheng Liang and Zhijian Liu for the DFlash paper.
 - **[Prism ML](https://huggingface.co/prism-ml)** for [Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF), the prism.hadamard format and its runtime ([PrismML-Eng](https://github.com/PrismML-Eng)). Created using Bonsai by Prism ML.
 - **[Qwen](https://huggingface.co/Qwen)** (Alibaba Cloud) for Qwen3.8-27B.
+- **[andrew-paul](https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF)** for the imatrix-calibrated Q3_K_M tier of the draft body and the collector patch behind the calibration of the tables.
 - **[Unsloth](https://huggingface.co/unsloth)** for their llama.cpp build `b12827-mix-034de92`, on which the fork measurements were taken.
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** contributors for the runtime, gguf-py and llama-quantize.
 - **kristobalus** for the draft vocabulary order used by the combined card (Apache 2.0), and **[empyrealworks](https://huggingface.co/empyrealworks/Ternary-Bonsai-2.5-27B-DFlash2-GGUF)** for the card that pointed us to it.

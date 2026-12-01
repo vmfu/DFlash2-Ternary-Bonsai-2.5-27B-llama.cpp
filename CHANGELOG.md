@@ -3,6 +3,25 @@
 Notable changes to this project. The cards are identified by their SHA-256;
 the numbers behind every statement are in [docs/measurements.md](docs/measurements.md).
 
+## [1.2.0] - 2026-12-01
+
+### Added
+
+- Two smaller cards built from the same tables, measured at parity with the
+  combined card (greedy within 1 %, sampled text with thinking on level
+  over 36 cells, code within 4 %):
+  `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ2_K_Q4_K-IMX-DV98304.gguf`
+  (1.76 GiB, SHA-256 `a281b555…`): the head in Q4_K quantized with an
+  importance matrix collected from the draft's own activations; 1,397 MiB
+  of VRAM, a context of 217,600 on a 16 GB GPU.
+  `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q3_K_M-IMX-TQ2_K_Q6_K-DV98304.gguf`
+  (1.63 GiB, SHA-256 `49688063…`): the draft body in the imatrix-calibrated
+  Q3_K_M tier by andrew-paul; 1,258 MiB of VRAM, a context of 224,000.
+- A section in both READMEs and in `docs/measurements.md` on the calibration
+  of the tables: how the importance matrix is collected inside a running
+  speculative session, the ten cards measured, and why no `tau` gain is
+  claimed for the calibration.
+
 ## [Unreleased]
 
 ### Added

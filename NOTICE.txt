@@ -35,6 +35,14 @@ This work contains and derives from:
   empyrealworks/Ternary-Bonsai-2.5-27B-DFlash2-GGUF, which names the
   repository above as its source.
 
+* Q3_K_M tier of the draft body (Qwen3.8-27B-DFlash2-Q3_K_M.gguf) by
+  andrew-paul
+  https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF
+  Apache License 2.0. The body of the compact card is that file, copied
+  verbatim. The importance matrix used to calibrate the head table of the
+  calibrated-head card was collected with a port of the collector patch
+  (dflash-imatrix.patch) published in the same repository.
+
 Created using Bonsai by Prism ML.
 
 The build code calls gguf-py and llama-quantize from llama.cpp (MIT) at run

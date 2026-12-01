@@ -50,18 +50,22 @@ There are two independent gaps. Fixing only the embedding still yields zero acce
 
 ## What is in this repository
 
-Four adapted draft cards. Each one is the original **Q4_K_M** DFlash2 draft body copied byte for byte, plus two tensors in the primal basis: `token_embd.weight` and `output.weight`. Both are optional tensors of the DFlash architecture, so llama.cpp uses them instead of borrowing. The variants differ in how the two tables are quantized and in the size of the draft vocabulary.
+Six adapted draft cards. Each one is a DFlash2 draft body (the original **Q4_K_M** one copied byte for byte, or its Q3_K_M tier), plus two tensors in the primal basis: `token_embd.weight` and `output.weight`. Both are optional tensors of the DFlash architecture, so llama.cpp uses them instead of borrowing. The variants differ in how the two tables are quantized and in the size of the draft vocabulary.
 
 | File | Embedding table | Head table | Size | Draft vocabulary | Draft in VRAM | Draft in host RAM | Window on a 16 GB GPU* |
 |---|---|---|---|---|---|---|---|
 | `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ2_K_Q6_K-DV98304.gguf` (recommended) | Q2_K (398 MiB) | Q6_K, 98,304 rows (394 MiB) | 1.88 GiB | 98,304 tokens¹ | 1,522 MiB | 398 MiB | 211,968 |
 | `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ4_K_Q6_K.gguf` | Q4_K (682 MiB) | Q6_K (995 MiB) | 2.75 GiB | full (248,320) | 2,122 MiB | 682 MiB | 185,600 |
 | `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ4_K.gguf` | Q4_K (682 MiB) | Q4_K (682 MiB) | 2.44 GiB | full (248,320) | 1,809 MiB | 682 MiB | 199,936 |
+| `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ2_K_Q4_K-IMX-DV98304.gguf` | Q2_K (398 MiB) | Q4_K, calibrated², 98,304 rows (270 MiB) | 1.76 GiB | 98,304 tokens¹ | 1,397 MiB | 398 MiB | 217,600 |
+| `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q3_K_M-IMX-TQ2_K_Q6_K-DV98304.gguf` | Q2_K (398 MiB) | Q6_K, 98,304 rows (394 MiB) | 1.63 GiB | 98,304 tokens¹ | 1,258 MiB | 398 MiB | 224,000 |
 | `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q4_K_M-TQ8_0.gguf` | Q8_0 (1288 MiB) | Q8_0 (1288 MiB) | 3.63 GiB | full (248,320) | 2,415 MiB | 1288 MiB | 172,288 |
 
 \* Context size chosen by the server's memory fitting with every layer of the target and the draft on the GPU, q4_0 KV cache, on stock b12345. The bare target fits 262,144. On Unsloth's build the combined card fits 245,760 with 1.0–1.2 GB to spare and the full 262,144 with 0.5 GB (see [Running on Unsloth's build](#running-on-unsloths-build)).
 
 ¹ The recommended card carries a **reduced draft vocabulary**: the head has 98,304 rows and a `d2t` table maps them to the target's token ids. A token outside this list is never drafted. On our probes the card matched the full-vocabulary card within 3 % of `tau` under greedy decoding and within run-to-run noise on sampled runs; we did not measure long material, where rare tokens outside the list may cost acceptance. Research welcome.
+
+² The head table of this card was quantized with an importance matrix collected from the draft's own activations in a live speculative session (see [Smaller variants](#smaller-variants-calibrated-head-and-compact-body)). The body of the compact card is the Q3_K_M tier of the same draft published by andrew-paul, also calibrated with an importance matrix.
 
 SHA-256:
 
@@ -70,6 +74,8 @@ SHA-256:
 b2a6bb8a3c8afde618f990aaa856654a840ac63a22f37db485cc28d8619fef82  ...-TQ4_K_Q6_K.gguf
 fc01b48102955fe63e1a61986783ea3c0a260707bd16b22e382ff604681cca5a  ...-TQ4_K.gguf
 ddad3dcdd8004a65a990e240f0177bf0c02363d4f16fcd6b36be37257d3370aa  ...-TQ8_0.gguf
+a281b555a9d61a1d87d1b7b6047a015e095b843fe3aebff6444f00b7e2ba08ae  ...-TQ2_K_Q4_K-IMX-DV98304.gguf
+496880632674fbc3a36a9f685a390b5fa25f9adea1ce7382fb0d521ed7fe54db  ...-Q3_K_M-IMX-TQ2_K_Q6_K-DV98304.gguf
 ```
 
 ## What takes memory
@@ -90,6 +96,8 @@ Per card, as reported by the server at load time:
 | Q4_K + Q6_K | 1,127 MiB | 995 MiB | 682 MiB | 2,122 MiB | 682 MiB |
 | Q4_K + Q4_K | 1,127 MiB | 682 MiB | 682 MiB | 1,809 MiB | 682 MiB |
 | Q8_0 + Q8_0 | 1,127 MiB | 1,288 MiB | 1,288 MiB | 2,415 MiB | 1,288 MiB |
+| Calibrated Q4_K head, 98,304-token | 1,127 MiB | 270 MiB | 398 MiB | **1,397 MiB** | 398 MiB |
+| Compact body (Q3_K_M), 98,304-token head | 864 MiB | 394 MiB | 398 MiB | **1,258 MiB** | 398 MiB |
 
 For reference: the target alone takes 6,966 MiB of VRAM and 341 MiB of host memory, and the vendor's own MTP head adds 228 MiB of VRAM on top of that.
 
@@ -160,6 +168,12 @@ What this says:
 - `tau` moves a lot between sampled runs (1.8–3.9 here) because the material changes with every sample; single runs mean little.
 
 Decode speed follows from `tau` and from round costs that depend on the GPU and on the engine build, so it is not tabulated here; the build comparison in the next section mentions it in passing. On stock b12345 a verification round cost about 2.3 single-token steps of the target, so there a draft pays off only when `tau` is above that mark.
+
+## Smaller variants: calibrated head and compact body
+
+The head is read in full at every draft step and its input weights are lopsided (the largest is 34 times the mean), so a smaller head quantization needs calibration. llama.cpp's `llama-imatrix` cannot run a DFlash draft on its own, and importance matrices published for the dense Qwen3.8-27B hold no entry for `output.weight`. We collected the matrix inside a running speculative session with a callback on the draft context (the patch by [andrew-paul](https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF), ported to b12345), over 16 minutes of code, reasoning and prose in two languages.
+
+Ten cards built from the same tables were measured in two sessions (greedy on both builds, sampled text with thinking on, code with thinking off). The outcome is parity: the calibrated Q4_K head (124 MiB less VRAM) and the compact Q3_K_M body (264 MiB less) stay within 1 % of the combined card on the deterministic greedy run, are level on sampled text with thinking on (+1 % and 0 % pooled over 36 cells each) and within 4 % on code. The first session showed +6–13 % for the calibrated heads and the second −3–10 % for every variant, while the combined card itself moved by as much between the sessions, so no `tau` gain is claimed. What the two cards buy is window: 217,600 and 224,000 against 211,968 on a 16 GB GPU, chosen by the server's memory fitting. A Q2_K body lost 4 % on the greedy run and a Q4_K embedding changed nothing; neither is published. Numbers: [docs/measurements.md](https://github.com/vmfu/DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp/blob/main/docs/measurements.md).
 
 ## Running on Unsloth's build
 
@@ -237,6 +251,7 @@ The draft never changes what the target computes. With greedy decoding on five p
 - **[Qwen](https://huggingface.co/Qwen)** (Alibaba Cloud) for Qwen3.8-27B, the common ancestor of the draft and the target.
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** contributors for the runtime, gguf-py and llama-quantize, which encoded the Q2_K, Q4_K and Q6_K tables.
 - **kristobalus** for the draft vocabulary order used by the combined card (Apache 2.0, `kristobalus/Ternary-Bonsai-2-27B-DFlash2-dv98304-GGUF`), and **[empyrealworks](https://huggingface.co/empyrealworks/Ternary-Bonsai-2.5-27B-DFlash2-GGUF)** for the card that pointed us to it.
+- **[andrew-paul](https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF)** for the imatrix-calibrated Q3_K_M tier of the draft body and the collector patch behind the calibration of the tables.
 - **[Unsloth](https://huggingface.co/unsloth)** for the UD-Q4_K_M conversion the target's upstream MTP head derives from, and for their llama.cpp build `b12827-mix-034de92`, on which the fork measurements were taken.
 - **[Dogukan Urker](https://x.com/DogukanUrker)** for community measurements of Bonsai 2.5 with speculative decoding that informed the VRAM budget.
 

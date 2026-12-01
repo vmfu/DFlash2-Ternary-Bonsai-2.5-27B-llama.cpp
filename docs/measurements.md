@@ -338,7 +338,92 @@ short-context code probes and the target's own 62 t/s there (bench-tiel):
 target for either draft, against about 2.3 on b12345. That is why the same
 `tau` yields more speed here.
 
+## Calibrated tables: an importance matrix from the draft's own activations (1 December)
+
+The two tables of a card are quantized from the primal tables of the target.
+Up to the 1.1.0 cards this was done without an importance matrix, because
+`llama-imatrix` cannot run a DFlash draft (it has no embedding and no head of
+its own and needs the target's context). Importance matrices published for
+the dense Qwen3.8-27B do not help either: they hold entries for the blocks
+of the dense model only, none for `token_embd.weight` or `output.weight`.
+
+The draft's activations can be collected inside a running speculative
+session: a callback on the draft context sums the squares of the inputs of
+every matrix multiplication of the draft (the head's input is the draft
+body's own features). We used the patch by
+[andrew-paul](https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF)
+ported to b12345 (relaxed mode: draft batches of 1–8 rows and the top-level
+`fc.weight` / `selector_hidden.weight` are included; stock filters keep 10 of
+49 tensors), with three fixes of our own (named weights only, the data
+callback always returns true, periodic saving). Calibration: 16 minutes of
+live decoding on the combined card (code with thinking off, reasoning with
+thinking on, prose, in two languages, 61,736 generated tokens, 21,764
+verification rounds); `output.weight` got 107,232 rows, the largest input
+weight is 34 times the mean.
+
+Pipeline control: the head quantized to Q6_K from the F32 source without an
+importance matrix is byte-identical to the head of the published combined
+card (412,876,800 bytes). The head variants below differ from the combined
+card only in the head quantization; the body variants only in the body.
+Sampling as before; thinking on = 3 code prompts × 2 restarts on stock
+b12345 plus 3 on Unsloth's build (n = 18); code = thinking off, two task
+sets, 0.2k and 7k, both builds (n = 8); greedy = 6 prompts × 400 tokens on
+both builds (n = 12), same text as the bare target on every card.
+
+Ten cards were built from the same tables and body in the other
+quantizations and measured in one session (every card on its own server,
+interleaved); five of them were measured again in a second session with three
+more restarts per card. `tau` on sampled text moves by about ±8 % between
+sessions for one and the same card (the combined card: 2.55, then 2.71 on
+thinking on), so only the two-session pooled column is used for conclusions.
+
+| Card | Body | Head | Draft in VRAM | Greedy `tau` (n=12) | Thinking on, session 1 (n=18) | session 2 (n=18) | pooled | Code, thinking off (n=8) |
+|---|---|---|---|---|---|---|---|---|
+| Combined (published) | Q4_K_M | Q6_K, uncalibrated | 1,521 MiB | 2.37 | 2.55 | 2.71 | 2.63 | 4.09 |
+| Calibrated head | Q4_K_M | Q6_K, imatrix | 1,521 MiB | 2.37 | 2.87 | – | 2.87 (+9 %) | 3.89 |
+| Calibrated head | Q4_K_M | Q5_K, imatrix | 1,457 MiB | 2.37 | 2.71 | – | – | 3.96 |
+| Calibrated head | Q4_K_M | Q4_K, imatrix | 1,397 MiB | 2.39 | 2.71 | 2.62 | 2.67 (+1 %) | 4.04 |
+| Calibrated head | Q4_K_M | IQ4_XS, imatrix | 1,382 MiB | 2.36 | 2.77 | 2.56 | 2.67 (+1 %) | 4.06 |
+| Control | Q4_K_M | Q5_K, uncalibrated | 1,457 MiB | 2.37 | 2.54 | – | – | 4.03 |
+| Control | Q4_K_M | Q4_K, uncalibrated | 1,397 MiB | 2.38 | 2.40 | – | – | 4.14 |
+| Compact body | Q3_K_M, imatrix | Q6_K, uncalibrated | 1,258 MiB | 2.35 | 2.76 | 2.48 | 2.62 (0 %) | 3.92 |
+| Both | Q3_K_M, imatrix | Q4_K, imatrix | 1,134 MiB | 2.34 | 2.43 | 2.44 | 2.44 (−7 %) | 3.89 |
+| Control | Q2_K, imatrix | Q6_K, uncalibrated | 1,056 MiB | 2.28 | 2.58 | – | – | 4.05 |
+| Control | Q4_K_M, embedding Q4_K | Q6_K, uncalibrated | 1,521 MiB (+284 MiB host) | 2.38 | 2.63 | – | – | 3.92 |
+
+("Both" was measured in two sessions of its own, each against the combined
+card in the same session: 2.43 against 2.56 and 2.44 against 2.71.)
+
+Reading:
+
+- No card differs from the combined card by more than the spread of the
+  method. The calibrated head in Q4_K (124 MiB less VRAM) and the compact
+  body in Q3_K_M (264 MiB less) are level on every material: greedy within
+  1 %, thinking on +1 % and 0 % pooled, code within 4 %.
+- The first session suggested +6–13 % of `tau` for the calibrated heads;
+  the second put every variant 3–10 % below the combined card. The combined
+  card itself moved by the same amount between the sessions. We therefore do
+  not claim a `tau` gain from calibration; we keep it because it costs
+  nothing and is the principled way to quantize a table with 34-fold
+  outliers in its input weights.
+- The plain cosine to the F32 source does not see the calibration either
+  (Q4_K: 0.9974 uncalibrated against 0.9973 calibrated).
+- The body in Q2_K loses 4 % on the deterministic greedy run and is not
+  used. A more precise embedding table (Q4_K instead of Q2_K) changes
+  nothing; the card keeps Q2_K.
+- Both changes together (1,134 MiB of VRAM, 387 MiB less than the combined
+  card) came out below the combined card on thinking-on text in all three
+  of its sessions (−5 %, −16 %, −4 %). Within the spread, but always on the
+  same side, so it was not released.
+- Window with every layer of the target and of the draft on the GPU, chosen
+  by the server's memory fitting (q4_0 KV cache, default fit target): combined
+  211,968; calibrated head 217,600; compact body 224,000; both 229,632. With
+  a 512 MiB fit target the same four reach 231,424 / 238,592 / 244,736 /
+  251,904 (bisection to 4k tokens). On Unsloth's build all of them hold the
+  full 262,144.
+
 ## Decode rates (hardware-dependent reference)
+
 
 Reported for completeness only. Decode rates depend on the GPU, on the
 engine build and on the cost of a verification round, and our setup is far
