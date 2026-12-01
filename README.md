@@ -119,11 +119,11 @@ The cards differ in the quantization of the two added tables and of the draft bo
 
 | Variant | Embedding / head table | Draft vocabulary | Size | Draft in VRAM | Draft in host RAM | Window on 16 GB |
 |---|---|---|---|---|---|---|
-| Combined (recommended) | Q2_K / Q6_K, 98,304 rows | 98,304 tokens | 1.88 GiB | 1,522 MiB | 398 MiB | 211,968 |
+| Compact body (Q3_K_M, imatrix) — recommended | Q2_K / Q6_K, 98,304 rows | 98,304 tokens | 1.63 GiB | 1,258 MiB | 398 MiB | 224,000 |
+| Combined (recommended until 1.2.0) | Q2_K / Q6_K, 98,304 rows | 98,304 tokens | 1.88 GiB | 1,522 MiB | 398 MiB | 211,968 |
 | Q4_K / Q6_K | Q4_K / Q6_K | full | 2.75 GiB | 2,122 MiB | 682 MiB | 185,600 |
 | Q4_K / Q4_K | Q4_K / Q4_K | full | 2.44 GiB | 1,809 MiB | 682 MiB | 199,936 |
 | Calibrated head (Q4_K, imatrix) | Q2_K / Q4_K, 98,304 rows | 98,304 tokens | 1.76 GiB | 1,397 MiB | 398 MiB | 217,600 |
-| Compact body (Q3_K_M, imatrix) | Q2_K / Q6_K, 98,304 rows | 98,304 tokens | 1.63 GiB | 1,258 MiB | 398 MiB | 224,000 |
 | Q8_0 / Q8_0 | Q8_0 / Q8_0 | full | 3.63 GiB | 2,415 MiB | 1,288 MiB | 172,288 |
 
 **What takes memory.** The draft body (5 layers and the candidate selector, about 1,127 MiB) and the head (`output.weight`) sit in VRAM; the head is read in full at every draft step, so its size sets the VRAM cost and the window. The embedding table never enters VRAM: llama.cpp keeps it in pinned host memory and reads one row per token, so it only counts against system RAM. The target alone takes 6,966 MiB of VRAM and 341 MiB of host memory; the vendor's MTP head adds 228 MiB of VRAM. The window is the context the server fits with every layer of the target and of the draft on the GPU (q4_0 KV cache); the bare target fits 262,144.
@@ -181,11 +181,11 @@ Prose, thinking on, 256 tokens per probe:
 - Speed, in passing: on this build the code probes decoded 1.1–1.4 times as fast with the card as with the MTP head at every depth; on prose the two were within about 20 % of each other.
 - Method: repeated boilerplate as filler, one machine, one session; at temperature 1.0 `tau` moves by about ±0.5 between samples, so read the tables by agreement between the two passes. Details, acceptance and the thinking-on code prompts: [docs/measurements.md](docs/measurements.md).
 
-## Smaller variants: calibrated head and compact body
+## Calibrated head and compact body
 
 Two more cards built from the same tables: one with the head in Q4_K quantized with an importance matrix collected from the draft's own activations in a live speculative session (the patch by [andrew-paul](https://huggingface.co/andrew-paul/Qwen3.8-27B-DFlash2-Q3_K_M-GGUF), ported to b12345), one with the draft body in the imatrix-calibrated Q3_K_M tier published by andrew-paul. `llama-imatrix` cannot run a DFlash draft on its own and importance matrices for the dense Qwen3.8-27B hold no entry for `output.weight`, hence the live collection.
 
-Measured against the combined card in two sessions (greedy on both builds, sampled text with thinking on, code with thinking off): parity. Within 1 % on the deterministic greedy run, +1 % and 0 % on sampled text with thinking on pooled over 36 cells, within 4 % on code. The first session showed +6–13 % for the calibrated heads and the second −3–10 % for every variant, with the combined card moving by as much between the sessions, so no `tau` gain is claimed. The gain is window and VRAM: 1,397 and 1,258 MiB of VRAM against 1,522, and 217,600 / 224,000 against 211,968 tokens of context on a 16 GB GPU. A Q2_K body (4 % down on greedy) and a Q4_K embedding (no change) were not released. Details: [docs/measurements.md](docs/measurements.md).
+Measured against the combined card in two sessions (greedy on both builds, sampled text with thinking on, code with thinking off): parity. The compact body against the combined card: `tau` 2.35 against 2.37 on the deterministic greedy run (−1 %, n = 12, same text), 2.62 against 2.63 on sampled text with thinking on (0 %, n = 36), 3.92 against 4.09 on code (−4 %, n = 8); decode within the spread. The calibrated head: within 1 % on greedy, +1 % on sampled text with thinking on (n = 36), within 4 % on code. The first session showed +6–13 % for the calibrated heads and the second −3–10 % for every variant, with the combined card moving by as much between the sessions, so no `tau` gain is claimed. The gain is VRAM and window: 1,397 and 1,258 MiB of VRAM against 1,522, and 217,600 / 224,000 against 211,968 tokens of context on a 16 GB GPU. The compact card is the recommended one since 1.2.1 for that reason: same `tau`, 264 MiB less VRAM, 12,032 more tokens of context. A Q2_K body (4 % down on greedy) and a Q4_K embedding (no change) were not released. Details: [docs/measurements.md](docs/measurements.md).
 
 ## Reproducing the published cards
 
@@ -208,7 +208,7 @@ The calibrated-head card was assembled like the combined card, with the head row
 
 - The gain depends on `tau`: a draft pays only when `tau` exceeds the cost of a verification round. On code the DFlash2 cards earned more tokens per round than the MTP head; on prose with thinking on the MTP head was ahead or level.
 - A 240k context with the draft fits on a 16 GB GPU only on some builds: on Unsloth's `b12827-mix-034de92` it does (and so does the full 262,144 with 0.5 GB to spare), on stock b12345 it does not. Other builds derived from llama.cpp are untested; the card asks nothing of them beyond DFlash2 draft support and the Hadamard runtime.
-- The combined card drafts from 98,304 tokens only; tokens outside the list are never proposed. Short probes showed no loss against the full-vocabulary card; long material was not measured.
+- The compact and combined cards draft from 98,304 tokens only; tokens outside the list are never proposed. Short probes showed no loss against the full-vocabulary card; long material was not measured.
 - All numbers come from one machine in one session with a large run-to-run spread. Treat them as a starting point.
 - The depth ladders use repeated boilerplate as filler and one probe per level; long real sessions were not measured.
 - The tools read GGUF and talk to a llama.cpp server; they do not run models themselves.

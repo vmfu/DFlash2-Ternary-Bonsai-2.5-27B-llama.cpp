@@ -396,6 +396,11 @@ card in the same session: 2.43 against 2.56 and 2.44 against 2.71.)
 
 Reading:
 
+- The compact-body card is the recommended one since 1.2.1: against the combined
+  card it is level on every material (below) at 264 MiB less VRAM (1,258 against
+  1,522 MiB, as the server reports at load time) and a context of 224,000 against
+  211,968. Decode on code with thinking off in the first session (n = 8 cells per
+  card): combined 142 t/s, compact 138, calibrated head 140, within the spread.
 - No card differs from the combined card by more than the spread of the
   method. The calibrated head in Q4_K (124 MiB less VRAM) and the compact
   body in Q3_K_M (264 MiB less) are level on every material: greedy within

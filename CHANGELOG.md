@@ -3,7 +3,20 @@
 Notable changes to this project. The cards are identified by their SHA-256;
 the numbers behind every statement are in [docs/measurements.md](docs/measurements.md).
 
-## [1.2.0] - 2026-12-01
+## [1.2.1] - 2026-12-02
+
+### Changed
+
+- The recommended card is now the compact one,
+  `DFlash2-Ternary-Bonsai-2.5-27B-llama.cpp-Q3_K_M-IMX-TQ2_K_Q6_K-DV98304.gguf`
+  (SHA-256 `49688063…`), instead of the combined card. Same tables, same
+  `tau` within the spread of the measurements (2.35 against 2.37 on the
+  deterministic greedy run, 2.62 against 2.63 on sampled text with thinking
+  on over 36 cells each, 3.92 against 4.09 on code), 264 MiB less VRAM
+  (1,258 against 1,522 MiB) and a context of 224,000 against 211,968 on a
+  16 GB GPU. The download and launch commands in the model card follow.
+  The combined card stays available; nothing in the files changed.
+
 
 ### Added
 
