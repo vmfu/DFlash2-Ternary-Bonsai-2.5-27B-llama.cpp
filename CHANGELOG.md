@@ -36,6 +36,17 @@ the numbers behind every statement are in [docs/measurements.md](docs/measuremen
   there as on b12345. The card now says in its first paragraphs that the fix
   lives in the card and carries over to builds derived from llama.cpp.
 
+### Fixed
+
+- File names on the Hub now match the model card. Since 1.0.0 the three
+  full-vocabulary cards were stored without the `Q4_K_M-` body prefix and,
+  since 1.1.0, the combined card as `…-TQ2_K_Q6_K-DV98304.gguf`, while the
+  card's download and launch commands named `…-Q4_K_M-TQ2_K_Q6_K-DV98304.gguf`
+  and so on: the commands failed with "file not found". All six files were
+  re-committed under the documented names (same content, same SHA-256; the
+  Hub deduplicated the upload) and the old names removed. If you downloaded a
+  file under an old name, it is identical to the one the card now names.
+
 ### Changed
 
 - The model card metadata names the target, `prism-ml/Ternary-Bonsai-2.5-27B-GGUF`,
