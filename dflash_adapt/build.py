@@ -293,7 +293,9 @@ def build_llama_quantize(target, info, base_draft, llama_quantize, work_dir,
             qt = QT(t.tensor_type)
             ne0, ne1 = int(t.shape[0]), int(t.shape[1])
             raw = np.frombuffer(memoryview(t.data).cast("B"), dtype=np.uint8)
-            extra[name] = (raw.reshape(ne1, raw.size // ne1), (ne0, ne1), qt)
+            # own copy: a view on the reader's memmap would keep the work file open on Windows
+            extra[name] = (np.array(raw.reshape(ne1, raw.size // ne1), copy=True), (ne0, ne1), qt)
+        del r
         if draft_vocab is not None and HEAD in extra:
             extra["d2t"] = d2t_extra(draft_vocab)
         return extra, work
@@ -345,7 +347,9 @@ def quantize_from_f32(f32_gguf, base_draft, llama_quantize, work_dir, emb_type="
             qt = QT(t.tensor_type)
             ne0, ne1 = int(t.shape[0]), int(t.shape[1])
             raw = np.frombuffer(memoryview(t.data).cast("B"), dtype=np.uint8)
-            extra[name] = (raw.reshape(ne1, raw.size // ne1), (ne0, ne1), qt)
+            # own copy: a view on the reader's memmap would keep the work file open on Windows
+            extra[name] = (np.array(raw.reshape(ne1, raw.size // ne1), copy=True), (ne0, ne1), qt)
+        del r
         if draft_vocab is not None and HEAD in extra:
             extra["d2t"] = d2t_extra(draft_vocab)
         return extra, work
@@ -474,6 +478,7 @@ def main(argv=None):
             k = min(2048, raw.shape[0])
             c = cosine_rows(dequant_rows(raw[:k], qt, n0), np.array(ref[:k * n0]).reshape(k, n0))
             log(f"A3 {name}: cos(f32 -> {qt.name}) = {c.mean():.6f} (min {c.min():.6f})")
+        del ref                      # memmap keeps the F32 file open on Windows
     try:
         n_kv = assemble(a.out, base_draft, extra)
         log(f"written {os.path.basename(a.out)}: {n_kv} KV pairs, "
