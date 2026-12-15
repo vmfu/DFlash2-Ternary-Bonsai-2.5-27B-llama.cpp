@@ -271,7 +271,7 @@ def build_llama_quantize(target, info, base_draft, llama_quantize, work_dir,
             rows_done[name] = s + h.shape[0]
         for fh in files.values():
             fh.close()
-        for out in gather.values():
+        for _order, out in gather.values():          # row_gather returns (order, memmap)
             out.flush()
         for name, (path, (ne0, n)) in shapes.items():
             mm = np.memmap(path, dtype="<f4", mode="r", shape=(n, ne0))
