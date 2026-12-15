@@ -321,13 +321,19 @@ def quantize_from_f32(f32_gguf, base_draft, llama_quantize, work_dir, emb_type="
                 raise SystemExit(f"{f32_gguf}: {t.name} is {QT(t.tensor_type).name}, expected F32")
             ne0, ne1 = int(t.shape[0]), int(t.shape[1])
             if t.name == HEAD and draft_vocab is not None:
-                if draft_vocab.max() >= ne1:
-                    raise SystemExit(f"draft vocabulary refers to token {draft_vocab.max()} beyond the vocab of {ne1}")
-                full = np.asarray(raw.reshape(ne1, ne0 * 4).view("<f4"))
-                sel = np.ascontiguousarray(full[draft_vocab]).view(np.uint8).reshape(draft_vocab.size, ne0 * 4)
-                del full
-                tensors.append((t.name, sel, QT.F32))
-                ne1 = int(draft_vocab.size)
+                if ne1 == int(draft_vocab.size):
+                    # the kept F32 already holds a head reduced with this very vocabulary (it was kept by a
+                    # build that used --draft-vocab): use it as it is, in its row order
+                    log(f"{HEAD} in {os.path.basename(f32_gguf)} already has {ne1} rows = draft vocabulary size; no gather")
+                    tensors.append((t.name, raw.reshape(shape), QT.F32))
+                else:
+                    if draft_vocab.max() >= ne1:
+                        raise SystemExit(f"draft vocabulary refers to token {draft_vocab.max()} beyond the vocab of {ne1}")
+                    full = np.asarray(raw.reshape(ne1, ne0 * 4).view("<f4"))
+                    sel = np.ascontiguousarray(full[draft_vocab]).view(np.uint8).reshape(draft_vocab.size, ne0 * 4)
+                    del full
+                    tensors.append((t.name, sel, QT.F32))
+                    ne1 = int(draft_vocab.size)
             else:
                 tensors.append((t.name, raw.reshape(shape), QT.F32))
             shapes[t.name] = (ne0, ne1)
