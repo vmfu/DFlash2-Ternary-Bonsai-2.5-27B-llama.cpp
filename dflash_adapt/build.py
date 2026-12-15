@@ -119,9 +119,12 @@ def tensor_bytes(t):
 
 
 def load_draft_vocab(path):
-    """Token ids of a reduced draft vocabulary: one integer per line."""
-    ids = [int(tok) for line in open(path, encoding="utf-8") for tok in line.split() if tok.strip()]
-    vocab = np.asarray(ids, dtype=np.int64)
+    """Token ids of a reduced draft vocabulary: a .npy array or a text file with one integer per line."""
+    if path.lower().endswith(".npy"):
+        vocab = np.asarray(np.load(path)).reshape(-1).astype(np.int64)
+    else:
+        ids = [int(tok) for line in open(path, encoding="utf-8") for tok in line.split() if tok.strip()]
+        vocab = np.asarray(ids, dtype=np.int64)
     if vocab.size == 0 or len(np.unique(vocab)) != vocab.size or vocab.min() < 0:
         raise SystemExit(f"{path}: draft vocabulary must hold unique non-negative token ids")
     return vocab
@@ -183,21 +186,36 @@ def sha256_file(path):
 
 # ------------------------------------------------------------ table building
 
+def head_vocab(target, info):
+    """Rows of the head table: ``output.weight`` of the target, or the latent embedding itself when the
+    target is tied (prism.hadamard version 2: the head IS the rotated embedding table)."""
+    return tensor_shape(target, EMB if info.tied else HEAD)[1]
+
+
 def primal_tables(target, info, limit=None, emb_only=False):
-    """Primal tables streamed by row chunks: yields (name, ne0, ne1, rows)."""
+    """Primal tables streamed by row chunks: yields (name, ne0, ne1, rows).
+
+    A tied target (version 2) has no ``output.weight``: its head is the latent embedding table, so
+    each embedding chunk is yielded twice, once as EMB and once as HEAD."""
     names = [EMB] if emb_only else [EMB, HEAD]
     for name in names:
-        ne0, ne1, _ = tensor_shape(target, name)
+        source = EMB if (info.tied and name == HEAD) else name
+        if info.tied and name == HEAD:
+            continue                         # handled together with the embedding below
+        ne0, ne1, _ = tensor_shape(target, source)
         signs = sign_vector(info, ne0)
         n = ne1 if limit is None else min(limit, ne1)
         for s in range(0, n, CHUNK):
-            raw, qt = rows_raw(target, name, s, min(n, s + CHUNK))
-            yield name, ne0, ne1, unwrap(dequant_rows(raw, qt, ne0), signs, info.block)
+            raw, qt = rows_raw(target, source, s, min(n, s + CHUNK))
+            h = unwrap(dequant_rows(raw, qt, ne0), signs, info.block)
+            yield name, ne0, ne1, h
+            if info.tied and not emb_only:
+                yield HEAD, ne0, ne1, h
 
 
 def build_q8_0(target, info, limit=None, emb_only=False, draft_vocab=None):
     extra, stats, pos, order = {}, {}, {}, {}
-    n_vocab = tensor_shape(target, HEAD)[1]
+    n_vocab = head_vocab(target, info)
     for name, ne0, ne1, h in primal_tables(target, info, limit, emb_only):
         if name not in extra:
             n = ne1 if limit is None else min(limit, ne1)
@@ -232,7 +250,7 @@ def build_llama_quantize(target, info, base_draft, llama_quantize, work_dir,
     work = tempfile.mkdtemp(prefix="dflash-adapt-", dir=work_dir)
     try:
         tensors, shapes, files, rows_done, gather = [], {}, {}, {}, {}
-        n_vocab = tensor_shape(target, HEAD)[1]
+        n_vocab = head_vocab(target, info)
         for name, ne0, ne1, h in primal_tables(target, info, limit, emb_only):
             if name not in shapes:
                 shapes[name] = [os.path.join(work, name.replace(".", "_") + ".f32"), (ne0, 0)]
@@ -282,6 +300,58 @@ def build_llama_quantize(target, info, base_draft, llama_quantize, work_dir,
     except Exception:
         import gc
         gc.collect()     # a memmap keeps the files open: rmtree would silently leave them on Windows
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+
+
+def quantize_from_f32(f32_gguf, base_draft, llama_quantize, work_dir, emb_type="Q4_K", head_type="Q6_K",
+                      draft_vocab=None):
+    """Quantize tables that ``build_llama_quantize`` already unwrapped to F32 (its ``tables_f32.gguf``),
+    without touching the target again; a draft vocabulary gathers the head rows first.  Lets several
+    table variants (emb/head types, reduced vocabulary) share one unwrapping pass."""
+    work = tempfile.mkdtemp(prefix="dflash-adapt-f32-", dir=work_dir)
+    try:
+        src = open_gguf(f32_gguf)
+        tensors, shapes = [], {}
+        for t in src.tensors:
+            raw, shape = tensor_bytes(t)
+            if int(t.tensor_type) != int(QT.F32):
+                raise SystemExit(f"{f32_gguf}: {t.name} is {QT(t.tensor_type).name}, expected F32")
+            ne0, ne1 = int(t.shape[0]), int(t.shape[1])
+            if t.name == HEAD and draft_vocab is not None:
+                if draft_vocab.max() >= ne1:
+                    raise SystemExit(f"draft vocabulary refers to token {draft_vocab.max()} beyond the vocab of {ne1}")
+                full = np.asarray(raw.reshape(ne1, ne0 * 4).view("<f4"))
+                sel = np.ascontiguousarray(full[draft_vocab]).view(np.uint8).reshape(draft_vocab.size, ne0 * 4)
+                del full
+                tensors.append((t.name, sel, QT.F32))
+                ne1 = int(draft_vocab.size)
+            else:
+                tensors.append((t.name, raw.reshape(shape), QT.F32))
+            shapes[t.name] = (ne0, ne1)
+        f32_in = f32_gguf
+        if draft_vocab is not None:
+            f32_in = os.path.join(work, "tables_f32_selected.gguf")
+            write_gguf(f32_in, base_draft, tensors)
+        out_gguf = os.path.join(work, "tables_quant.gguf")
+        cmd = [llama_quantize, "--pure", "--token-embedding-type", emb_type, "--output-tensor-type", head_type,
+               f32_in, out_gguf, "Q8_0"]
+        log("running: " + subprocess.list2cmdline(cmd))
+        subprocess.run(cmd, check=True)
+        r = open_gguf(out_gguf)
+        extra = {}
+        for name in shapes:
+            t = next(x for x in r.tensors if x.name == name)
+            qt = QT(t.tensor_type)
+            ne0, ne1 = int(t.shape[0]), int(t.shape[1])
+            raw = np.frombuffer(memoryview(t.data).cast("B"), dtype=np.uint8)
+            extra[name] = (raw.reshape(ne1, raw.size // ne1), (ne0, ne1), qt)
+        if draft_vocab is not None and HEAD in extra:
+            extra["d2t"] = d2t_extra(draft_vocab)
+        return extra, work
+    except Exception:
+        import gc
+        gc.collect()
         shutil.rmtree(work, ignore_errors=True)
         raise
 
@@ -371,15 +441,20 @@ def main(argv=None):
     target = open_gguf(a.target)
     info = hadamard_info(target)
     base_draft = open_gguf(a.base_draft)
+    if info.tied and a.emb_only:
+        raise SystemExit("a tied target (prism.hadamard version 2) has no output.weight to borrow: --emb-only is not applicable")
     for name in ([EMB] if a.emb_only else [EMB, HEAD]):
+        if info.tied and name == HEAD:
+            continue                          # the head is the latent embedding table
         if name not in info.inverse_names and name not in info.folded_names:
             raise SystemExit(f"{name} of the target is neither rotated nor folded - is this a prism.hadamard target?")
     ne0 = tensor_shape(target, EMB)[0]
     signs = sign_vector(info, ne0)
-    log(f"target: block={info.block}, signs +1 {int((signs > 0).sum())} / -1 {int((signs < 0).sum())}, "
+    log(f"target: prism.hadamard v{info.version}{' tied' if info.tied else ''}, block={info.block}, "
+        f"signs +1 {int((signs > 0).sum())} / -1 {int((signs < 0).sum())}, "
         f"rotated tables {info.inverse_names}; draft: {len(base_draft.tensors)} tensors, arch {arch_of(base_draft)}")
     if vocab is not None:
-        n_vocab = tensor_shape(target, HEAD)[1]
+        n_vocab = head_vocab(target, info)
         if vocab.max() >= n_vocab:
             raise SystemExit(f"draft vocabulary refers to token {vocab.max()} beyond the vocab of {n_vocab}")
         log(f"draft vocabulary: {vocab.size} of {n_vocab} tokens; head rows restricted, d2t I64 added")

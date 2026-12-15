@@ -49,10 +49,12 @@ VT = gguf.GGUFValueType
 @dataclass
 class HadamardInfo:
     block: int                  # Hadamard block size (power of two)
-    widths: np.ndarray          # widths of the explicit sign vectors
+    widths: np.ndarray          # widths of the explicit sign vectors (empty for sign_mode identity)
     values: np.ndarray          # concatenated +-1 sign values
     inverse_names: list         # tables stored rotated (need the inverse)
     folded_names: list          # weights stored folded
+    version: int = 1            # prism.hadamard.version
+    tied: bool = False          # prism.hadamard.tied_output (version 2): no output.weight, the head IS the latent table
 
 
 def open_gguf(path):
@@ -73,14 +75,28 @@ def _read_strings(reader, key):
 
 def hadamard_info(reader) -> HadamardInfo:
     version = int(read_array(reader, "prism.hadamard.version", np.uint32)[0])
-    if version != 1:
-        raise SystemExit(f"unsupported prism.hadamard.version {version} (only 1 is known)")
+    if version not in (1, 2):
+        raise SystemExit(f"unsupported prism.hadamard.version {version} (known: 1 and 2)")
+    tied = version == 2
+    if "prism.hadamard.tied_output" in reader.fields:
+        tied = bool(read_array(reader, "prism.hadamard.tied_output", np.uint8)[0])
+    if tied != (version == 2):
+        raise SystemExit("prism.hadamard version 2 requires tied_output=true; version 1 forbids it")
+    # sign_mode identity keeps no sign tables; the transform then uses +1 everywhere
+    if "prism.hadamard.sign_widths" in reader.fields:
+        widths = read_array(reader, "prism.hadamard.sign_widths", np.int32)
+        values = read_array(reader, "prism.hadamard.sign_values", np.int32)
+    else:
+        widths = values = np.zeros(0, np.int32)
     return HadamardInfo(
         block=int(read_array(reader, "prism.hadamard.block_size", np.uint32)[0]),
-        widths=read_array(reader, "prism.hadamard.sign_widths", np.int32),
-        values=read_array(reader, "prism.hadamard.sign_values", np.int32),
-        inverse_names=_read_strings(reader, "prism.hadamard.inverse_weight_names"),
+        widths=widths,
+        values=values,
+        inverse_names=_read_strings(reader, "prism.hadamard.inverse_weight_names") if
+        "prism.hadamard.inverse_weight_names" in reader.fields else [],
         folded_names=_read_strings(reader, "prism.hadamard.weight_names"),
+        version=version,
+        tied=tied,
     )
 
 
@@ -90,6 +106,8 @@ def sign_vector(info: HadamardInfo, width: int) -> np.ndarray:
         if w == width:
             return info.values[off:off + w].astype(np.float32)
         off += int(w)
+    if info.widths.size == 0:
+        return np.ones(width, np.float32)          # sign_mode identity
     raise KeyError(f"no sign vector of width {width} (widths: {info.widths.tolist()})")
 
 
