@@ -48,6 +48,28 @@ A DFlash2 draft has no embedding table and no output head of its own. It borrows
 
 There are two independent gaps. Fixing only the embedding still yields zero acceptance (0 of 8,358 drafted tokens), because the borrowed head is folded.
 
+## Which targets need this card
+
+The need is read from the target's GGUF header, and the header is enough: an HTTP Range request for the first 16 MiB of the file, no download.
+
+| Header | What a DFlash2 draft would borrow | What it takes |
+|---|---|---|
+| `prism.hadamard.version = 1`; `prism.hadamard.inverse_weight_names` lists `token_embd.weight`; `prism.hadamard.weight_names` lists `output.weight` | rotated embedding rows and a folded head | a card with **both** primal tables: this card for Bonsai 2.5 27B, the Bonsai 2 27B and 9B cards below for their targets |
+| `prism.hadamard.version = 2` and `prism.hadamard.tied_output = true` (no `output.weight` tensor in the file) | rotated embedding rows; the head *is* the same table | a card with its own head cut from the unwrapped table (Bonsai 2 4B and 2B) |
+| block weights folded, the two tables absent from `inverse_weight_names` | primal tables, as they are | nothing: an unadapted DFlash2 draft works |
+
+The key `prism.hadamard` on its own does not mean the card is needed: of 41 repositories that carry it, 10 fold only block weights. When the card *is* needed the symptom is unambiguous. The draft initializes, acceptance is zero (0 of 5,932 tokens here; 0 of 4,772 on Bonsai 2 27B; 7 of 4,744 on Bonsai 2 4B), and the target still pays for every draft round.
+
+## Other targets of this family
+
+The same fix, built from each target's own tables (the tables of Bonsai 2 and of Bonsai 2.5 agree to a cosine of 0.978, so each family gets its own card):
+
+- [DFlash2-Ternary-Bonsai-2-27B-llama.cpp](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-27B-llama.cpp) — Ternary Bonsai 2 27B (version 1, block 1024): 2.38 tokens per verification round against 2.04 for the target's own MTP head on the same engine, +37 % decode over the bare target on stock b12345.
+- [DFlash2-Ternary-Bonsai-2-9B-llama.cpp](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-9B-llama.cpp) — Ternary Bonsai 2 9B (version 1, block 4096): 2.79 tokens per round, +16 % decode pooled, +21…+32 % on code.
+- Ternary Bonsai 2 4B (version 2, tied head): measured, not published. The card lifts English code by 27…+46 % but not prose on stock builds, where a draft round costs about 2.6 target steps; the numbers are in the build repository (`docs/measurements-4b.md`)
+
+Derivatives that keep the tables byte for byte (requantized, abliterated) take the same card. A derivative with tables of its own needs a build of its own: `dflash_adapt` in the build repository does it in one command from the target file and a draft body.
+
 ## What is in this repository
 
 Six adapted draft cards. Each one is a DFlash2 draft body (the original **Q4_K_M** one copied byte for byte, or its Q3_K_M tier), plus two tensors in the primal basis: `token_embd.weight` and `output.weight`. Both are optional tensors of the DFlash architecture, so llama.cpp uses them instead of borrowing. The variants differ in how the two tables are quantized and in the size of the draft vocabulary.

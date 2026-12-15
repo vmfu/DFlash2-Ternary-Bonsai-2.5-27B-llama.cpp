@@ -16,6 +16,8 @@ The fix lives in the card, not in the engine, so it carries over to the builds d
 
 Ternary Bonsai 2.5 27B stores its embedding table rotated and its output head folded (`prism.hadamard`). A DFlash2 draft borrows both tensors from the target and uses them as they are, so on this target it reads rotated rows and a folded head and every drafted token is rejected: acceptance 0.
 
+**Which targets need it.** The need is read from the target's GGUF header: `prism.hadamard.inverse_weight_names` lists `token_embd.weight`, and the head is either folded (`output.weight` in `weight_names`, version 1) or tied to the embedding (`tied_output = true`, version 2 — the card then carries its own head). Targets that fold only block weights need no card. The same code built the cards for [Ternary Bonsai 2 27B](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-27B-llama.cpp) and [Ternary Bonsai 2 9B](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-9B-llama.cpp); Ternary Bonsai 2 4B was measured and not published — [docs/measurements-4b.md](docs/measurements-4b.md).
+
 ```mermaid
 flowchart TB
     subgraph target["Target graph (correct)"]

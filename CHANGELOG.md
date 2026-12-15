@@ -3,6 +3,21 @@
 Notable changes to this project. The cards are identified by their SHA-256;
 the numbers behind every statement are in [docs/measurements.md](docs/measurements.md).
 
+## [1.2.2] - 2026-12-16
+
+### Added
+
+- The model card states which targets need an adapted card, read from the GGUF header
+  (folded or tied tables under `prism.hadamard`), and links the cards built by the same code
+  for Ternary Bonsai 2 27B and 9B.
+- [docs/measurements-4b.md](docs/measurements-4b.md): the Ternary Bonsai 2 4B build (version-2 target,
+  tied head), three cards, three engines — measured and left unpublished.
+
+### Changed
+
+- `dflash_adapt`: version-2 targets with a tied head are built (`--tie-head-from-emb`); the reduced-vocabulary
+  path of `build_llama_quantize` returns own copies and releases F32 memmaps.
+
 ## [1.2.1] - 2026-12-02
 
 ### Changed
