@@ -27,7 +27,7 @@ RTX 4070 Ti SUPER, context 8,192, temperature 1.0 with thinking on, 600 tokens p
 |---|---:|---|---|---|---|
 | stock b12345, 2 restarts × 4 materials | 177.8 t/s | 2.66 / 180.4 (+1 %) | English code +27 %, multilingual code +4 %, prose −12 % / −13 % | 2.41 / −4 % | 2.40 / −4 % |
 | Unsloth b12966, 2 restarts × 4 | 219.6 t/s | 2.54 / 254.8 (+16 %) | English code +40 % / +46 %, multilingual code +15 % / +2 %, prose +5…+9 %; 0 of 8 cells below | 2.60 / +16 % (1 of 8 below) | 2.40 / +14 % (2 of 8) |
-| mainline b13304, 1 × 4 | 189.0 t/s | 2.70 / 195.9 (+4 %) | English code +16 %, multilingual code +11 %, prose +2 % / −1 % | — | — |
+| mainline b13304, 1 × 4 | 189.0 t/s | 2.70 / 195.9 (+4 %) | English code +16 %, multilingual code +11 %, prose −5 % / −8 % (2 of 4 cells below) | — | — |
 
 `n_max` 6 and 7 on S1 (stock): `tau` 2.84 / 2.97, decode −2 % / −3 %, 4 and 5 of 8 cells below the bare target.
 
@@ -41,7 +41,7 @@ thinking off reaches it (3.2–3.6 on English code), prose with thinking on (2.2
 
 Only the English-code gain holds on all three engines and in every restart. Multilingual code moved between
 +2 % and +23 % from one restart to the next (`tau` 2.15–2.75: the temperature-1.0 spread), prose is at +5 % on
-Unsloth's build and level or below on the others. The publication rule of this wave (pooled +10 % with both code
+Unsloth's build and below the bare target on b13304 (−5…−8 %) and on b12345 (−12…−13 %). The publication rule of this wave (pooled +10 % with both code
 materials at +10 % in both restarts and at most 1 of 8 cells below the target) is met by none of the cards on any
 engine, so the cards stay unpublished until the owner decides; the build code in this repository reproduces them
 from the target file and the vendor body.
