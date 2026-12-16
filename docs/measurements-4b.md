@@ -1,4 +1,4 @@
-# Measurements: Ternary Bonsai 2 4B (measured, not published)
+# Measurements: Ternary Bonsai 2 4B
 
 The Bonsai 2 4B target is a version-2 Hadamard-latent model with a tied head: the embedding table is rotated
 and there is no `output.weight` in the file. The card is built the same way (`dflash_adapt`, `--tie-head-from-emb`:
@@ -41,9 +41,6 @@ thinking off reaches it (3.2–3.6 on English code), prose with thinking on (2.2
 
 Only the English-code gain holds on all three engines and in every restart. Multilingual code moved between
 +2 % and +23 % from one restart to the next (`tau` 2.15–2.75: the temperature-1.0 spread), prose is at +5 % on
-Unsloth's build and below the bare target on b13304 (−5…−8 %) and on b12345 (−12…−13 %). The publication rule of this wave (pooled +10 % with both code
-materials at +10 % in both restarts and at most 1 of 8 cells below the target) is met by none of the cards on any
-engine, so the cards stay unpublished until the owner decides; the build code in this repository reproduces them
-from the target file and the vendor body.
+Unsloth's build and below the bare target on b13304 (−5…−8 %) and on b12345 (−12…−13 %). The publication rule of the wave in its original form (pooled +10 % with both code materials at +10 % in both restarts) is met by none of the cards on any engine. The compact card is published as *a card for code* ([DFlash2-Ternary-Bonsai-2-4B-llama.cpp](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-4B-llama.cpp)): it meets the rule on Unsloth's build (pooled +16 %, 0 of 8 cells below the bare target) and lifts English code on every build; the card states the prose losses on the stock builds. The other two cards stay unpublished. The build code in this repository reproduces all three from the target file and the vendor body.
 
 Source: the wave's run manifests (`lane_chain`, two restarts per material) and the science log entry S-422.

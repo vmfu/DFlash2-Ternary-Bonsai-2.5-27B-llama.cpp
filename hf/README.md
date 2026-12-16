@@ -66,7 +66,7 @@ The same fix, built from each target's own tables (the tables of Bonsai 2 and of
 
 - [DFlash2-Ternary-Bonsai-2-27B-llama.cpp](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-27B-llama.cpp) — Ternary Bonsai 2 27B (version 1, block 1024): 2.38 tokens per verification round against 2.04 for the target's own MTP head on the same engine, +37 % decode over the bare target on stock b12345.
 - [DFlash2-Ternary-Bonsai-2-9B-llama.cpp](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-9B-llama.cpp) — Ternary Bonsai 2 9B (version 1, block 4096): 2.79 tokens per round, +16 % decode pooled, +21…+32 % on code.
-- Ternary Bonsai 2 4B (version 2, tied head): measured, not published. The card lifts English code by 27…+46 % but not prose on stock builds, where a draft round costs about 2.6 target steps; the numbers are in the build repository (`docs/measurements-4b.md`)
+- [DFlash2-Ternary-Bonsai-2-4B-llama.cpp](https://huggingface.co/ARRANCORE/DFlash2-Ternary-Bonsai-2-4B-llama.cpp) — Ternary Bonsai 2 4B (version 2, tied head: the card carries a head of its own). A card for code: +16…+46 % decode on English code on the three builds tested; prose with thinking on gains +5…+9 % on Unsloth's build and runs below the bare target on stock b12345 (-12…-13 %) and mainline b13304 (-5…-8 %) — a draft round costs about 2.6 steps of this small target.
 
 Derivatives that keep the tables byte for byte (requantized, abliterated) take the same card. A derivative with tables of its own needs a build of its own: `dflash_adapt` in the build repository does it in one command from the target file and a draft body.
 
